@@ -6,10 +6,16 @@ import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { fetchAtlasManifest, resolveOrganInfo } from "../data/enrichment";
 import { SYSTEM_MAP } from "../data/systems";
+import { SYSTEM_PROCESSES } from "../data/systemProcesses";
 import type { AtlasManifest, SystemSlug } from "../data/types";
 import { getPresetCamera, useAnatomyStore } from "../store/useAnatomyStore";
 import { loadSystemBundle, type AnatomyMeshRecord, type LoadedSystemGroup } from "./gltfLoader";
-import { createMaterialPool, getSelectionHighlightMaterial } from "./materials";
+import {
+  createMaterialPool,
+  getGhostMaterial,
+  getProcessHighlightMaterial,
+  getSelectionHighlightMaterial,
+} from "./materials";
 import {
   DEFAULT_PAN_BOUNDS,
   applyCursorZoomStep,
@@ -33,13 +39,17 @@ interface SceneProps {
 function StudioEnvironment() {
   const { gl, scene, invalidate } = useThree();
   const theme = useAnatomyStore((s) => s.theme);
+  const activeProcessId = useAnatomyStore((s) => s.activeProcessId);
 
   useEffect(() => {
     const pmrem = new THREE.PMREMGenerator(gl);
     const room = new RoomEnvironment();
     const envRT = pmrem.fromScene(room, 0.04);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = theme === "dark" ? 0.48 : 0.65;
+    // Lower ambient glare in Process Slideshow mode so highlighted organs & slate silhouettes read crisply
+    scene.environmentIntensity = activeProcessId
+      ? theme === "dark" ? 0.36 : 0.32
+      : theme === "dark" ? 0.48 : 0.62;
     invalidate();
     return () => {
       scene.environment = null;
@@ -47,7 +57,7 @@ function StudioEnvironment() {
       room.dispose();
       pmrem.dispose();
     };
-  }, [gl, scene, theme, invalidate]);
+  }, [gl, scene, theme, activeProcessId, invalidate]);
 
   return null;
 }
@@ -67,6 +77,7 @@ function RealAnatomyScene({
   const lastGoalNonce = useRef(0);
   const lastStepNonce = useRef(0);
   const lastFocusNonce = useRef(0);
+  const lastProcessFrameKey = useRef("");
   const initializedTargetRef = useRef(false);
   const activeGoal = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
   const cursorZoomRef = useRef<{
@@ -103,6 +114,8 @@ function RealAnatomyScene({
   const peelMode = useAnatomyStore((s) => s.peelMode);
   const deepDiveOpen = useAnatomyStore((s) => s.deepDiveOpen);
   const deepDiveSpinning = useAnatomyStore((s) => s.deepDiveSpinning);
+  const activeProcessId = useAnatomyStore((s) => s.activeProcessId);
+  const activeProcessStep = useAnatomyStore((s) => s.activeProcessStep);
   const processHighlightIds = useAnatomyStore((s) => s.processHighlightIds);
   const quizHighlightIds = useAnatomyStore((s) => s.quizHighlightIds);
   const quizCorrectIds = useAnatomyStore((s) => s.quizCorrectIds);
@@ -218,8 +231,9 @@ function RealAnatomyScene({
     });
   }, [allRecords, onSelectRecordById, selectOrgan]);
 
-  // Fly camera cleanly to focused organ (Search, Tree, Deep Dive, Process Slideshow)
+  // Fly camera cleanly to focused organ (Search, Tree, Deep Dive) — Processes mode uses union-bbox framing below
   useEffect(() => {
+    if (activeProcessId) return;
     if (!focusRequestOrganId || focusRequestOrganId.nonce === lastFocusNonce.current) return;
     const rec = allRecords.get(focusRequestOrganId.organId);
     if (!rec) return;
@@ -238,7 +252,55 @@ function RealAnatomyScene({
     };
     cursorZoomRef.current = null;
     invalidate();
-  }, [focusRequestOrganId, allRecords, selectOrgan, deepDiveOpen, invalidate]);
+  }, [focusRequestOrganId, allRecords, selectOrgan, deepDiveOpen, activeProcessId, invalidate]);
+
+  // Process Slideshow framing: frames the UNION bounding box of ALL highlighted organs on the slide,
+  // with generous context distance and custom textbook viewing direction (posterior for spine/sciatic, etc.).
+  useEffect(() => {
+    if (!activeProcessId) {
+      lastProcessFrameKey.current = "";
+      return;
+    }
+    const deck = SYSTEM_PROCESSES.find((d) => d.id === activeProcessId);
+    const slide = deck?.slides[Math.min(activeProcessStep, (deck?.slides.length ?? 1) - 1)];
+    if (!deck || !slide) return;
+
+    const matched: AnatomyMeshRecord[] = [];
+    for (const id of processHighlightIds) {
+      const rec = allRecords.get(id);
+      if (rec) matched.push(rec);
+    }
+    if (matched.length === 0) return;
+
+    const frameKey = `${sex}:${activeProcessId}:${activeProcessStep}:${matched.length}`;
+    if (frameKey === lastProcessFrameKey.current) return;
+    lastProcessFrameKey.current = frameKey;
+
+    const focusRec = (focusRequestOrganId && allRecords.get(focusRequestOrganId.organId)) || matched[0];
+    const m = manifestRef.current;
+    if (m && focusRec.manifestOrgan) {
+      selectOrgan(focusRec.organId, resolveOrganInfo(focusRec.manifestOrgan, m, focusRec.meshExtras), false);
+    }
+
+    const unionBox = new THREE.Box3();
+    for (const rec of matched) unionBox.union(rec.bbox);
+    const center = new THREE.Vector3();
+    const sz = new THREE.Vector3();
+    unionBox.getCenter(center);
+    unionBox.getSize(sz);
+
+    const padding = slide.cameraPadding ?? 3.5;
+    const minDist = slide.minCameraDist ?? 0.72;
+    const dist = Math.max(minDist, Math.min(2.75, sz.length() * padding));
+    const dir = new THREE.Vector3(...(slide.cameraDir ?? [0.3, 0.13, 0.94])).normalize();
+
+    cursorZoomRef.current = null;
+    activeGoal.current = {
+      pos: center.clone().addScaledVector(dir, dist),
+      target: center,
+    };
+    invalidate();
+  }, [activeProcessId, activeProcessStep, processHighlightIds, allRecords, sex, focusRequestOrganId, selectOrgan, invalidate]);
 
   // Initialize OrbitControls target ONCE on mount (never via dynamic React prop, which
   // previously snapped the camera target back to the pelvis on every re-render!)
@@ -354,16 +416,18 @@ function RealAnatomyScene({
     };
   }, [gl, camera, invalidate]);
 
-  // Camera View Offset: Right-Half Floating Stage in Deep Dive OR Mobile Bottom Sheet Offset
+  // Camera View Offset: Right-Half Deep Dive, Upper-Stage Process Slideshow, OR Mobile Bottom Sheet
   useEffect(() => {
     if (camera instanceof THREE.PerspectiveCamera) {
       if (deepDiveOpen) {
         if (isMobile) {
           camera.setViewOffset(size.width, size.height, 0, size.height * 0.22, size.width, size.height);
         } else {
-          // Shift 3D center squarely onto the right half beside the left Study Sheet
           camera.setViewOffset(size.width, size.height, -size.width * 0.23, 0, size.width, size.height);
         }
+      } else if (activeProcessId) {
+        // Lift the framed organ cleanly ABOVE the bottom slideshow card!
+        camera.setViewOffset(size.width, size.height, 0, Math.round(size.height * (isMobile ? 0.2 : 0.14)), size.width, size.height);
       } else if (isMobile && mobileSheetSnap === "peek") {
         camera.setViewOffset(size.width, size.height, 0, size.height * 0.16, size.width, size.height);
       } else {
@@ -375,7 +439,7 @@ function RealAnatomyScene({
     if (!deepDiveOpen && rootGroupRef.current) {
       rootGroupRef.current.position.y = 0;
     }
-  }, [deepDiveOpen, isMobile, mobileSheetSnap, camera, size.width, size.height, invalidate]);
+  }, [deepDiveOpen, activeProcessId, isMobile, mobileSheetSnap, camera, size.width, size.height, invalidate]);
 
   // Cross-section clipping planes
   useEffect(() => {
@@ -438,6 +502,8 @@ function RealAnatomyScene({
     };
 
     const nextOutlineMeshes: THREE.Mesh[] = [];
+    const activeProcessDeck = activeProcessId ? SYSTEM_PROCESSES.find((d) => d.id === activeProcessId) : null;
+    const isDark = theme === "dark";
 
     loadedMap.forEach((entry, sys) => {
       const sysVisible = Boolean(visibleSystems[sys]);
@@ -448,7 +514,7 @@ function RealAnatomyScene({
 
       entry.records.forEach((rec) => {
         let visible = true;
-        if (sys === "cardiovascular" && vesselFilter !== "all") {
+        if (sys === "cardiovascular" && vesselFilter !== "all" && !activeProcessId) {
           visible = rec.vesselKind === "heart" || rec.vesselKind === vesselFilter;
         }
         if (
@@ -468,11 +534,12 @@ function RealAnatomyScene({
         const isCorrect = qCorrectSet.has(rec.organId);
         const isWrong = rec.organId === quizWrongId;
         const isTarget = qTargetSet.has(rec.organId);
-        const isHover = !quizAwaitingPin && !deepDiveOpen && rec.organId === hoveredKey && !isSelected;
+        const isHover = !quizAwaitingPin && !deepDiveOpen && !activeProcessId && rec.organId === hoveredKey && !isSelected;
 
         const ghosted = hasIso && ghostOthers && !isoSet.has(rec.organId) && !isProcessHighlighted;
         const finalAlpha = ghosted ? 0.12 : sysAlpha;
         const baseMat = materials[rec.baseMaterialKey];
+        const isBoneContext = sys === "skeletal" || sys === "articular";
 
         for (const mesh of rec.meshes) {
           mesh.visible = visible;
@@ -484,20 +551,23 @@ function RealAnatomyScene({
           } else if (isTarget) {
             mesh.material = materials.quizTarget;
             nextOutlineMeshes.push(mesh);
-          } else if (isProcessHighlighted || (isSelected && !deepDiveOpen)) {
+          } else if (isProcessHighlighted && activeProcessDeck) {
+            // Rich sculpted system-accented highlight (no white blowout!)
+            mesh.material = getProcessHighlightMaterial(baseMat, activeProcessDeck.accentHex, variantMatCache.current, activePlanes);
+            nextOutlineMeshes.push(mesh);
+          } else if (isSelected && !deepDiveOpen && !activeProcessId) {
             mesh.material = getSelectionHighlightMaterial(baseMat, variantMatCache.current, activePlanes, false);
             nextOutlineMeshes.push(mesh);
           } else if (isSelected && deepDiveOpen) {
-            // In Deep Dive studio the organ is soloed cleanly — show true biological PBR texture + subtle gold rim
             mesh.material = baseMat;
             nextOutlineMeshes.push(mesh);
           } else if (isHover) {
             mesh.material = getSelectionHighlightMaterial(baseMat, variantMatCache.current, activePlanes, true);
+          } else if (ghosted) {
+            // Cool muted slate X-ray silhouette — zero blinding white fog!
+            mesh.material = getGhostMaterial(isDark, isBoneContext, variantMatCache.current, activePlanes);
           } else if (sys === "integumentary" || sys === "regional") {
             mesh.material = getAlphaMat(rec.baseMaterialKey, Math.min(0.45, finalAlpha), false);
-          } else if (ghosted) {
-            // Smooth translucent glass-ghosting around Process Slideshow & Ghost focus (no stippled dithering)
-            mesh.material = getAlphaMat(rec.baseMaterialKey, 0.11, false);
           } else if (finalAlpha < 0.96) {
             mesh.material = getAlphaMat(rec.baseMaterialKey, finalAlpha, true);
           } else {
@@ -522,12 +592,14 @@ function RealAnatomyScene({
     vesselFilter,
     showInvestingFascia,
     deepDiveOpen,
+    activeProcessId,
     processHighlightIds,
     quizHighlightIds,
     quizCorrectIds,
     quizWrongId,
     quizAwaitingPin,
     clipAxis,
+    theme,
     invalidate,
   ]);
 
@@ -850,15 +922,15 @@ function RealAnatomyScene({
 
       <directionalLight
         position={[2.1, 2.8, 2.6]}
-        intensity={theme === "dark" ? 1.45 : 1.25}
+        intensity={activeProcessId ? 1.0 : theme === "dark" ? 1.45 : 1.2}
         color="#fff9f0"
         castShadow
         shadow-mapSize={[1024, 1024]}
         shadow-bias={-0.0004}
         shadow-normalBias={0.015}
       />
-      <directionalLight position={[-2.4, 1.5, 1.4]} intensity={0.55} color="#dce8f8" />
-      <directionalLight position={[0.3, 2.1, -2.6]} intensity={0.95} color="#e5f0fb" />
+      <directionalLight position={[-2.4, 1.5, 1.4]} intensity={activeProcessId ? 0.34 : 0.52} color="#dce8f8" />
+      <directionalLight position={[0.3, 2.1, -2.6]} intensity={activeProcessId ? 0.5 : 0.88} color="#e5f0fb" />
 
       {/* Baked once per scene/layer change (frames={1}) — eliminates 30% per-frame GPU drag */}
       {!deepDiveOpen && (

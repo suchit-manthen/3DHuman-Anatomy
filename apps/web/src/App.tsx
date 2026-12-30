@@ -165,6 +165,11 @@ export function App() {
         return;
       }
       if (typing) return;
+      // Let ProcessSlideshow exclusively own Escape / Left / Right when open (no double-firing!)
+      const processOpen = Boolean(useAnatomyStore.getState().activeProcessId);
+      if (processOpen && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Escape")) {
+        return;
+      }
       if (e.key === "/") {
         e.preventDefault();
         setSearchOpen(true);
@@ -426,8 +431,9 @@ export function App() {
 
             {!deepDiveOpen && <ViewportBreadcrumbs />}
 
-            {/* Floating Crisp Quick-Info Card on structure selection */}
+            {/* Floating Crisp Quick-Info Card on structure selection (hidden when tablet Inspector overlays it) */}
             {!isMobile &&
+              !(isTablet && rightPanelOpen) &&
               !deepDiveOpen &&
               !activeProcessId &&
               !quizAwaitingPin &&
@@ -766,7 +772,7 @@ export function App() {
           {/* Right Rail: docked on desktop (>=1024px), overlay drawer on tablet (768-1023px) */}
           {!isMobile && !deepDiveOpen && rightPanelOpen && (
             <aside
-              className={`atlas-panel-smooth z-20 h-full ${rightWidth} shrink-0 border-l ${isTablet ? "absolute right-0 top-0" : ""}`}
+              className={`atlas-panel-smooth h-full ${rightWidth} shrink-0 border-l ${isTablet ? "absolute right-0 top-0 z-30" : "z-20"}`}
               style={{
                 background: "var(--surface-panel)",
                 borderColor: "var(--border-hairline)",
@@ -786,7 +792,7 @@ export function App() {
             </aside>
           )}
 
-          {/* Mobile Canvas-First Bottom Sheet */}
+          {/* Mobile Canvas-First Bottom Sheet (collapses content when Processes slideshow is open) */}
           {isMobile && !deepDiveOpen && (
             <div
               className="fixed inset-x-0 bottom-0 z-30 flex flex-col rounded-t-xl border-t transition-[height] duration-200"
@@ -794,24 +800,32 @@ export function App() {
                 background: "var(--surface-panel)",
                 borderColor: "var(--border-strong)",
                 boxShadow: "var(--shadow-float)",
-                height: mobileSheetSnap === "collapsed" ? "64px" : mobileSheetSnap === "peek" ? "44dvh" : "86dvh",
+                height: activeProcessId
+                  ? "46px"
+                  : mobileSheetSnap === "collapsed"
+                    ? "64px"
+                    : mobileSheetSnap === "peek"
+                      ? "44dvh"
+                      : "86dvh",
                 paddingBottom: "env(safe-area-inset-bottom)",
               }}
             >
-              <button
-                type="button"
-                onClick={() =>
-                  setMobileSheetSnap(
-                    mobileSheetSnap === "collapsed" ? "peek" : mobileSheetSnap === "peek" ? "expanded" : "collapsed"
-                  )
-                }
-                aria-label="Toggle bottom sheet height"
-                className="flex shrink-0 flex-col items-center justify-center py-2"
-              >
-                <span className="h-1 w-10 rounded-full" style={{ background: "var(--border-strong)" }} />
-              </button>
+              {!activeProcessId && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMobileSheetSnap(
+                      mobileSheetSnap === "collapsed" ? "peek" : mobileSheetSnap === "peek" ? "expanded" : "collapsed"
+                    )
+                  }
+                  aria-label="Toggle bottom sheet height"
+                  className="flex shrink-0 flex-col items-center justify-center py-2"
+                >
+                  <span className="h-1 w-10 rounded-full" style={{ background: "var(--border-strong)" }} />
+                </button>
+              )}
 
-              {mobileSheetSnap !== "collapsed" && (
+              {!activeProcessId && mobileSheetSnap !== "collapsed" && (
                 <div className="min-h-0 flex-1 overflow-hidden">
                   {mobileTab === "systems" && <SystemsPanel />}
                   {mobileTab === "info" && <InspectorPanel onAddedToFsrs={() => setDeckVersion((v) => v + 1)} />}
@@ -825,40 +839,55 @@ export function App() {
                 </div>
               )}
 
-              <div className="grid h-11 shrink-0 grid-cols-3 border-t text-xs font-medium" style={{ borderColor: "var(--border-hairline)" }}>
+              <div className="grid h-11 shrink-0 grid-cols-4 border-t text-[11px] font-medium" style={{ borderColor: "var(--border-hairline)" }}>
                 <button
                   type="button"
                   onClick={() => {
+                    startProcess(null);
                     setMobileTab("systems");
                     setMobileSheetSnap("peek");
                     setMode("atlas");
                   }}
-                  className="inline-flex items-center justify-center gap-1.5"
-                  style={{ color: mobileTab === "systems" ? "var(--accent)" : "var(--text-muted)" }}
+                  className="inline-flex items-center justify-center gap-1"
+                  style={{ color: !activeProcessId && mobileTab === "systems" ? "var(--accent)" : "var(--text-muted)" }}
                 >
                   <Layers className="h-3.5 w-3.5" /> Systems
                 </button>
                 <button
                   type="button"
                   onClick={() => {
+                    startProcess(null);
                     setMobileTab("info");
                     setMobileSheetSnap("peek");
                     setMode("atlas");
                   }}
-                  className="inline-flex items-center justify-center gap-1.5"
-                  style={{ color: mobileTab === "info" ? "var(--accent)" : "var(--text-muted)" }}
+                  className="inline-flex items-center justify-center gap-1"
+                  style={{ color: !activeProcessId && mobileTab === "info" ? "var(--accent)" : "var(--text-muted)" }}
                 >
                   <Tag className="h-3.5 w-3.5" /> Details
                 </button>
                 <button
                   type="button"
                   onClick={() => {
+                    setMobileTab("processes");
+                    setMobileSheetSnap("collapsed");
+                    startProcess(activeProcessId ? null : "respiratory");
+                  }}
+                  className="inline-flex items-center justify-center gap-1"
+                  style={{ color: activeProcessId ? "var(--accent)" : "var(--text-muted)" }}
+                >
+                  <Sparkles className="h-3.5 w-3.5" /> Process
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    startProcess(null);
                     setMobileTab("learn");
                     setMobileSheetSnap("peek");
                     setMode("learn");
                   }}
-                  className="inline-flex items-center justify-center gap-1.5"
-                  style={{ color: mobileTab === "learn" ? "var(--accent)" : "var(--text-muted)" }}
+                  className="inline-flex items-center justify-center gap-1"
+                  style={{ color: !activeProcessId && mobileTab === "learn" ? "var(--accent)" : "var(--text-muted)" }}
                 >
                   <GraduationCap className="h-3.5 w-3.5" /> Learn
                 </button>

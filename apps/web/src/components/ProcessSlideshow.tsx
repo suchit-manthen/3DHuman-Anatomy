@@ -32,9 +32,11 @@ export function ProcessSlideshow() {
   const setActiveInset = useAnatomyStore((s) => s.setActiveInset);
 
   const deck = SYSTEM_PROCESSES.find((d) => d.id === activeProcessId) ?? SYSTEM_PROCESSES[0];
-  const slide = deck.slides[Math.min(activeProcessStep, deck.slides.length - 1)] ?? deck.slides[0];
+  const safeStep = Math.min(activeProcessStep, deck.slides.length - 1);
+  const slide = deck.slides[safeStep] ?? deck.slides[0];
+  const progressPct = ((safeStep + 1) / deck.slides.length) * 100;
 
-  // Auto-advance timer (WCAG 2.2.2 user-controlled, stops cleanly on Pause or Exit)
+  // Reset interval whenever step changes so manual Next/Prev gives a fresh full 5.5s reading window
   useEffect(() => {
     if (!autoPlay || !activeProcessId) return;
     const id = window.setInterval(() => {
@@ -43,25 +45,28 @@ export function ProcessSlideshow() {
       setProcessStep(next);
     }, 5500);
     return () => window.clearInterval(id);
-  }, [autoPlay, activeProcessId, deck.slides.length, setProcessStep]);
+  }, [autoPlay, activeProcessId, activeProcessStep, deck.slides.length, setProcessStep]);
 
-  // Escape & Arrow keyboard navigation
+  // Escape & Arrow keyboard navigation (App.tsx defers these keys while activeProcessId is set)
   useEffect(() => {
     if (!activeProcessId) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === "Escape") {
+        e.preventDefault();
         setAutoPlay(false);
         startProcess(null);
       } else if (e.key === "ArrowRight") {
-        if (activeProcessStep + 1 < deck.slides.length) setProcessStep(activeProcessStep + 1);
+        e.preventDefault();
+        if (safeStep + 1 < deck.slides.length) setProcessStep(safeStep + 1);
       } else if (e.key === "ArrowLeft") {
-        if (activeProcessStep > 0) setProcessStep(activeProcessStep - 1);
+        e.preventDefault();
+        if (safeStep > 0) setProcessStep(safeStep - 1);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [activeProcessId, activeProcessStep, deck.slides.length, setProcessStep, startProcess]);
+  }, [activeProcessId, safeStep, deck.slides.length, setProcessStep, startProcess]);
 
   if (!activeProcessId) return null;
 
@@ -70,19 +75,31 @@ export function ProcessSlideshow() {
   return (
     <section
       aria-label={`Interactive process slideshow: ${deck.title}`}
-      className="atlas-card-enter pointer-events-auto absolute bottom-[64px] left-3 right-3 z-30 mx-auto max-w-[780px] overflow-hidden rounded-xl border"
+      className="atlas-card-enter pointer-events-auto absolute bottom-[52px] left-2 right-2 z-30 mx-auto max-w-[780px] overflow-hidden rounded-xl border sm:bottom-[62px] sm:left-3 sm:right-3"
       style={{
         background: "var(--surface-panel)",
         borderColor: "var(--border-strong)",
-        boxShadow: "0 20px 44px -14px rgba(10, 18, 28, 0.34), 0 4px 12px rgba(10, 18, 28, 0.14)",
+        boxShadow: "0 18px 40px -14px rgba(10, 18, 28, 0.34), 0 4px 12px rgba(10, 18, 28, 0.12)",
       }}
     >
-      {/* System Switcher Strip */}
+      {/* Top Progress Hairline */}
+      <div className="h-[3px] w-full" style={{ background: "var(--surface-subtle)" }}>
+        <div
+          className="h-full transition-[width] duration-300 ease-out"
+          style={{ width: `${progressPct}%`, background: deck.accentHex }}
+        />
+      </div>
+
+      {/* System Switcher Strip — Close button stays PINNED outside scrollable tablist at EVERY width */}
       <div
-        className="thin-scroll flex items-center justify-between gap-2 overflow-x-auto border-b px-3 py-2"
+        className="flex items-center gap-2 border-b px-2.5 py-1.5"
         style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)" }}
       >
-        <div className="flex shrink-0 items-center gap-1" role="tablist" aria-label="Body system processes">
+        <div
+          className="thin-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+          role="tablist"
+          aria-label="Body system processes"
+        >
           {SYSTEM_PROCESSES.map((p) => {
             const active = p.id === deck.id;
             return (
@@ -95,9 +112,9 @@ export function ProcessSlideshow() {
                   setAutoPlay(false);
                   startProcess(p.id);
                 }}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium"
                 style={{
-                  borderColor: active ? "var(--accent)" : "transparent",
+                  borderColor: active ? p.accentHex : "transparent",
                   background: active ? "var(--surface-elevated)" : "transparent",
                   color: active ? "var(--text-primary)" : "var(--text-muted)",
                 }}
@@ -116,85 +133,83 @@ export function ProcessSlideshow() {
             startProcess(null);
           }}
           aria-label="Close process slideshow"
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded border hover:opacity-80"
-          style={{ borderColor: "var(--border-hairline)", color: "var(--text-muted)" }}
+          title="Exit Processes (Esc)"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border hover:opacity-80"
+          style={{
+            borderColor: "var(--border-strong)",
+            background: "var(--surface-panel)",
+            color: "var(--text-primary)",
+          }}
         >
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
 
-      {/* Stage Flow Stepper */}
+      {/* Stage Flow Pills */}
       <div
-        className="thin-scroll flex items-center gap-1 overflow-x-auto border-b px-3 py-1.5"
+        className="thin-scroll flex flex-wrap items-center gap-1 border-b px-2.5 py-1.5"
         style={{ borderColor: "var(--border-hairline)" }}
       >
         {deck.slides.map((st, idx) => {
-          const isCurrent = idx === activeProcessStep;
-          const isVisited = idx < activeProcessStep;
+          const isCurrent = idx === safeStep;
+          const isVisited = idx < safeStep;
           return (
             <button
               key={st.id}
               type="button"
               onClick={() => setProcessStep(idx)}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+              className="inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-medium sm:text-[11px]"
               style={{
-                borderColor: isCurrent ? "#f59e0b" : isVisited ? "var(--accent)" : "var(--border-hairline)",
-                background: isCurrent ? "rgba(245, 158, 11, 0.14)" : isVisited ? "var(--accent-tint)" : "transparent",
-                color: isCurrent ? "var(--text-primary)" : isVisited ? "var(--accent)" : "var(--text-muted)",
+                borderColor: isCurrent ? deck.accentHex : isVisited ? "var(--border-strong)" : "var(--border-hairline)",
+                background: isCurrent ? `${deck.accentHex}22` : isVisited ? "var(--surface-subtle)" : "transparent",
+                color: isCurrent ? "var(--text-primary)" : isVisited ? "var(--text-secondary)" : "var(--text-muted)",
               }}
             >
-              <span>{st.stageLabel}</span>
+              {st.stageLabel}
             </button>
           );
         })}
       </div>
 
-      {/* Active Slide Content */}
-      <div className="grid gap-3 px-4 py-3 md:grid-cols-[1.2fr_1fr]">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2 text-[11px] font-semibold" style={{ color: "var(--accent)" }}>
+      {/* Compact Active Slide Content */}
+      <div className="grid max-h-[155px] gap-2 overflow-y-auto px-3.5 py-2.5 thin-scroll md:max-h-none md:grid-cols-[1.15fr_1fr] md:gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide" style={{ color: deck.accentHex }}>
             <span>
-              Stage {activeProcessStep + 1} of {deck.slides.length}
+              Stage {safeStep + 1} / {deck.slides.length}
             </span>
             <span style={{ color: "var(--text-muted)" }}>·</span>
-            <span style={{ color: "var(--text-muted)" }}>{deck.shortTitle} Pathway</span>
+            <span style={{ color: "var(--text-muted)" }}>{deck.shortTitle}</span>
           </div>
-          <h3 className="text-[15px] font-semibold leading-snug" style={{ color: "var(--text-primary)" }}>
+          <h3 className="text-[14px] font-semibold leading-snug" style={{ color: "var(--text-primary)" }}>
             {slide.title}
           </h3>
-          <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+          <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
             {slide.summary}
           </p>
         </div>
 
-        <div className="space-y-1.5">
-          <ul className="space-y-1 text-[11px] leading-snug" style={{ color: "var(--text-primary)" }}>
-            {slide.mechanismBullets.map((b, i) => (
-              <li key={i} className="flex items-start gap-1.5">
-                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: "#f59e0b" }} />
-                <span>{b}</span>
-              </li>
-            ))}
-          </ul>
-          {slide.clinicalTip && (
-            <p className="rounded border px-2 py-1 text-[11px]" style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)", color: "var(--text-secondary)" }}>
-              <strong>Clinical note:</strong> {slide.clinicalTip}
-            </p>
-          )}
-        </div>
+        <ul className="space-y-1 text-[11px] leading-snug" style={{ color: "var(--text-primary)" }}>
+          {slide.mechanismBullets.map((b, i) => (
+            <li key={i} className="flex items-start gap-1.5">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: deck.accentHex }} />
+              <span>{b}</span>
+            </li>
+          ))}
+        </ul>
       </div>
 
       {/* Playback & Action Footer */}
       <div
-        className="flex flex-wrap items-center justify-between gap-2 border-t px-3.5 py-2"
+        className="flex flex-wrap items-center justify-between gap-1.5 border-t px-3 py-1.5"
         style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)" }}
       >
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <button
             type="button"
-            disabled={activeProcessStep === 0}
-            onClick={() => setProcessStep(activeProcessStep - 1)}
-            className="inline-flex h-7 items-center gap-1 rounded border px-2.5 text-xs font-medium disabled:opacity-40"
+            disabled={safeStep === 0}
+            onClick={() => setProcessStep(safeStep - 1)}
+            className="inline-flex h-7 items-center gap-0.5 rounded border px-2 text-[11px] font-medium disabled:opacity-40"
             style={{ borderColor: "var(--border-hairline)", background: "var(--surface-panel)", color: "var(--text-primary)" }}
           >
             <ChevronLeft className="h-3.5 w-3.5" /> Prev
@@ -202,36 +217,36 @@ export function ProcessSlideshow() {
           <button
             type="button"
             onClick={() => setAutoPlay((v) => !v)}
-            className="inline-flex h-7 items-center gap-1 rounded border px-2.5 text-xs font-medium"
+            className="inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-medium"
             style={{
-              borderColor: autoPlay ? "var(--accent)" : "var(--border-hairline)",
-              background: autoPlay ? "var(--accent-tint)" : "var(--surface-panel)",
-              color: autoPlay ? "var(--accent)" : "var(--text-primary)",
+              borderColor: autoPlay ? deck.accentHex : "var(--border-hairline)",
+              background: autoPlay ? `${deck.accentHex}1f` : "var(--surface-panel)",
+              color: autoPlay ? "var(--text-primary)" : "var(--text-primary)",
             }}
           >
-            {autoPlay ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+            {autoPlay ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
             {autoPlay ? "Pause" : "Auto-Play"}
           </button>
           <button
             type="button"
-            onClick={() => setProcessStep(activeProcessStep + 1 >= deck.slides.length ? 0 : activeProcessStep + 1)}
-            className="inline-flex h-7 items-center gap-1 rounded px-3 text-xs font-semibold text-white"
-            style={{ background: "var(--accent)" }}
+            onClick={() => setProcessStep(safeStep + 1 >= deck.slides.length ? 0 : safeStep + 1)}
+            className="inline-flex h-7 items-center gap-0.5 rounded px-2.5 text-[11px] font-semibold text-white"
+            style={{ background: deck.accentHex }}
           >
-            {activeProcessStep + 1 >= deck.slides.length ? "Restart" : "Next Stage"}
+            {safeStep + 1 >= deck.slides.length ? "Restart" : "Next"}
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           {slide.microInset && (
             <button
               type="button"
               onClick={() => setActiveInset(slide.microInset!)}
-              className="inline-flex h-7 items-center gap-1 rounded border px-2.5 text-xs font-medium"
-              style={{ borderColor: "var(--accent)", background: "var(--accent-tint)", color: "var(--accent)" }}
+              className="inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-medium"
+              style={{ borderColor: deck.accentHex, background: `${deck.accentHex}18`, color: "var(--text-primary)" }}
             >
-              <Microscope className="h-3.5 w-3.5" />
+              <Microscope className="h-3.5 w-3.5" style={{ color: deck.accentHex }} />
               {INSET_SHORT_LABELS[slide.microInset]}
             </button>
           )}
@@ -241,11 +256,11 @@ export function ProcessSlideshow() {
               setAutoPlay(false);
               enterDeepDive(focusOrganId);
             }}
-            className="inline-flex h-7 items-center gap-1 rounded border px-2.5 text-xs font-medium"
+            className="inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-medium"
             style={{ borderColor: "var(--border-strong)", background: "var(--surface-panel)", color: "var(--text-primary)" }}
           >
-            <Sparkles className="h-3.5 w-3.5" style={{ color: "#f59e0b" }} />
-            Deep Dive Organ
+            <Sparkles className="h-3.5 w-3.5" style={{ color: deck.accentHex }} />
+            <span className="hidden sm:inline">Deep Dive</span>
           </button>
         </div>
       </div>

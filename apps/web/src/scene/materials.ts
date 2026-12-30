@@ -383,3 +383,67 @@ export function getSelectionHighlightMaterial(
   cache.set(key, clone);
   return clone;
 }
+
+/**
+ * Muted cool-slate X-ray ghost material used for surrounding context anatomy in
+ * Process Slideshows. Avoids cloning bright ivory bone with high clearcoat, which
+ * previously washed out into blinding white fog over light backgrounds.
+ */
+export function getGhostMaterial(
+  isDark: boolean,
+  isBoneContext: boolean,
+  cache: Map<string, THREE.Material>,
+  clippingPlanes: THREE.Plane[]
+): THREE.MeshStandardMaterial {
+  const key = `ghost_${isDark ? "d" : "l"}_${isBoneContext ? "b" : "o"}_${clippingPlanes.length}`;
+  const existing = cache.get(key) as THREE.MeshStandardMaterial | undefined;
+  if (existing) {
+    existing.clippingPlanes = clippingPlanes;
+    return existing;
+  }
+  const mat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(isDark ? (isBoneContext ? "#7b90a8" : "#5e7288") : isBoneContext ? "#4a5c6e" : "#607080"),
+    roughness: 0.92,
+    metalness: 0.0,
+    transparent: true,
+    opacity: isDark ? (isBoneContext ? 0.16 : 0.1) : isBoneContext ? 0.13 : 0.09,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    clippingPlanes,
+  });
+  cache.set(key, mat);
+  return mat;
+}
+
+/**
+ * Rich, sculpted Process Slideshow highlight material:
+ * Tints the active physiological pathway with the system's saturated accent color
+ * and restrained emissive intensity so anatomical rings, fissures, and chambers
+ * stay crisply legible with zero blown-out white glare.
+ */
+export function getProcessHighlightMaterial(
+  baseMat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial,
+  accentHex: string,
+  cache: Map<string, THREE.Material>,
+  clippingPlanes: THREE.Plane[]
+): THREE.MeshStandardMaterial {
+  const key = `proc_${baseMat.uuid}_${accentHex}_${clippingPlanes.length}`;
+  const existing = cache.get(key) as THREE.MeshStandardMaterial | undefined;
+  if (existing) {
+    existing.clippingPlanes = clippingPlanes;
+    return existing;
+  }
+  const accent = new THREE.Color(accentHex);
+  const clone = baseMat.clone();
+  // Darken slightly before tinting so bright tissues never clip to white under ACES
+  clone.color = baseMat.color.clone().multiplyScalar(0.72).lerp(accent, 0.58);
+  clone.emissive = accent.clone();
+  clone.emissiveIntensity = 0.28;
+  clone.roughness = Math.max(0.34, Math.min(0.56, clone.roughness));
+  clone.transparent = false;
+  clone.opacity = 1;
+  clone.depthWrite = true;
+  clone.clippingPlanes = clippingPlanes;
+  cache.set(key, clone);
+  return clone;
+}

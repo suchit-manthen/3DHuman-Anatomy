@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { flattenGltfScene, normalizeNodeKey } from "../scene/gltfLoader";
-import { createMaterialPool, getSelectionHighlightMaterial, resolveTissueMaterialKey } from "../scene/materials";
+import {
+  createMaterialPool,
+  getGhostMaterial,
+  getProcessHighlightMaterial,
+  getSelectionHighlightMaterial,
+  resolveTissueMaterialKey,
+} from "../scene/materials";
 import type { ManifestOrgan } from "../data/types";
 
 describe("GLTF Anatomy Flattening & Node Resolution (Review Focus #1 & #2)", () => {
@@ -90,5 +96,21 @@ describe("Non-Destructive High-Contrast Biological PBR Selection", () => {
     expect(resolveTissueMaterialKey("muscular", undefined, "Tensor fasciae latae (right)")).toBe("muscle");
     expect(resolveTissueMaterialKey("muscular", undefined, "Pectoralis major muscle (right)")).toBe("muscle");
     expect(resolveTissueMaterialKey("muscular", undefined, "Calcaneal tendon (left)")).toBe("tendon");
+  });
+
+  it("produces muted cool-slate X-ray ghost and sculpted restrained Process highlight materials", () => {
+    const pool = createMaterialPool();
+    const ghost = getGhostMaterial(false, true, new Map(), []);
+    expect(ghost.transparent).toBe(true);
+    expect(ghost.depthWrite).toBe(false);
+    // Cool slate rather than blinding white ivory
+    expect(ghost.color.r).toBeLessThan(0.5);
+    expect(ghost.opacity).toBeLessThanOrEqual(0.18);
+
+    const proc = getProcessHighlightMaterial(pool.lung, "#4E82A8", new Map(), []);
+    expect(proc.emissiveIntensity).toBeLessThanOrEqual(0.35);
+    expect(proc.emissiveIntensity).toBeGreaterThan(0.15);
+    expect(proc.depthWrite).toBe(true);
+    pool.dispose();
   });
 });

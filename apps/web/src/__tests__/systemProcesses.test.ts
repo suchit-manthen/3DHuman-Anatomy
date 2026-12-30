@@ -55,4 +55,25 @@ describe("Interactive System Process Slideshows", () => {
     expect(useAnatomyStore.getState().activeProcessId).toBeNull();
     expect(useAnatomyStore.getState().processHighlightIds).toEqual([]);
   });
+
+  it("restores original sex and selected organ cleanly when exiting Female Repro process slideshow", () => {
+    useAnatomyStore.getState().resetScene();
+    useAnatomyStore.getState().setSex("male");
+    useAnatomyStore.getState().startProcess("female-reproductive");
+    expect(useAnatomyStore.getState().sex).toBe("female");
+
+    useAnatomyStore.getState().startProcess(null);
+    expect(useAnatomyStore.getState().sex).toBe("male");
+    expect(useAnatomyStore.getState().selectedOrganId).toBeNull();
+    expect(useAnatomyStore.getState().focusRequestOrganId).toBeNull();
+    expect(useAnatomyStore.getState().activeProcessId).toBeNull();
+  });
+
+  it("uses real 3D mesh IDs for Respiratory stage 1 (nasal cavity) and stage 2 (pharynx/larynx)", () => {
+    const resp = SYSTEM_PROCESSES[0];
+    expect(resp.slides[0].organId).toBe("nasal_septal_cartilage");
+    expect(resp.slides[0].highlightOrganIds).toContain("inferior_nasal_concha_bone_r");
+    expect(resp.slides[1].highlightOrganIds).toContain("pharynx_j");
+    expect(resp.slides[1].highlightOrganIds).toContain("thyroid_cartilage");
+  });
 });

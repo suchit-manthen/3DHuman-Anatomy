@@ -2,6 +2,7 @@ import { Component, type ReactNode } from "react";
 import { EffectComposer, N8AO, Outline, ToneMapping } from "@react-three/postprocessing";
 import { BlendFunction, ToneMappingMode } from "postprocessing";
 import type * as THREE from "three";
+import { SYSTEM_PROCESSES } from "../data/systemProcesses";
 import { useAnatomyStore } from "../store/useAnatomyStore";
 
 class EffectsBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -23,10 +24,15 @@ interface Props {
 export function PostProcessingEffects({ selectedMeshes, isMobile, isInteracting = false }: Props) {
   const quality = useAnatomyStore((s) => s.quality);
   const theme = useAnatomyStore((s) => s.theme);
+  const activeProcessId = useAnatomyStore((s) => s.activeProcessId);
   if (isMobile || quality === "mobile") return null;
 
   const reducedMotion =
     typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+  const processDeck = activeProcessId ? SYSTEM_PROCESSES.find((d) => d.id === activeProcessId) : null;
+  const edgeHex = processDeck ? parseInt(processDeck.accentHex.slice(1), 16) : 0xffc233;
+  const hiddenHex = processDeck ? edgeHex : 0xff8800;
 
   // Pause heavy ambient occlusion while actively dragging/zooming for silky 60-120fps orbit
   const enableAo = !isInteracting;
@@ -39,7 +45,7 @@ export function PostProcessingEffects({ selectedMeshes, isMobile, isInteracting 
             halfRes={quality !== "high"}
             aoRadius={0.055}
             distanceFalloff={0.85}
-            intensity={theme === "dark" ? 2.1 : 1.75}
+            intensity={theme === "dark" ? 2.1 : processDeck ? 1.95 : 1.75}
             quality={quality === "high" ? "medium" : "low"}
           />
         ) : (
@@ -48,12 +54,12 @@ export function PostProcessingEffects({ selectedMeshes, isMobile, isInteracting 
         <Outline
           selection={selectedMeshes}
           blendFunction={BlendFunction.ALPHA}
-          edgeStrength={5.5}
-          visibleEdgeColor={0xffc233}
-          hiddenEdgeColor={0xff8800}
-          pulseSpeed={reducedMotion ? 0 : 0.3}
-          width={900}
-          xRay={true}
+          edgeStrength={processDeck ? 2.6 : 5.5}
+          visibleEdgeColor={edgeHex}
+          hiddenEdgeColor={hiddenHex}
+          pulseSpeed={reducedMotion || processDeck ? 0 : 0.3}
+          width={processDeck ? 720 : 900}
+          xRay={!processDeck}
         />
         <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
       </EffectComposer>

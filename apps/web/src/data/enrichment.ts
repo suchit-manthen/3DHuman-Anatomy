@@ -118,7 +118,7 @@ function findMatchingCuratedConcept(organ: ManifestOrgan): StructureConcept | un
     [/prostate/, "prostate"],
     [/testis|epididymis/, "testis"],
     [/uterus|cervix|endometrium|myometrium/, "uterus"],
-    [/ovary|uterine tube|fallopian/, "ovary"],
+    [/\bovary\b|ovarian/, "ovary"],
     [/breast|mammary/, "mammary-gland"],
     [/hypophysis|pituitary/, "pituitary"],
     [/thyroid gland|parathyroid/, "thyroid-gland"],
@@ -165,6 +165,7 @@ export function resolveOrganInfo(
   if (rawOnto.startsWith("FMA:")) fmaId = rawOnto;
   if (rawOnto.startsWith("UBERON:")) uberonId = rawOnto;
 
+  const isUterineTube = /uterine tube|fallopian|fimbriae|ampulla of uterine/.test(`${organ.organ_id} ${organ.name_en}`.toLowerCase());
   const isL6 = manifest.gender_model === "female" && /vertebra_l6|l6/i.test(`${organ.organ_id} ${organ.name_en}`);
   const variantNote = isL6
     ? "Anatomical donor variant: The NLM Visible Human Female reference subject uniquely has a 6th lumbar vertebra (L6). Standard human anatomy has 5 lumbar vertebrae (L1–L5)."
@@ -178,16 +179,21 @@ export function resolveOrganInfo(
     laterality: inferLaterality(organ.organ_id, organ.name_en),
     path: organ.path,
     classification: organ.path[organ.path.length - 1] || curated?.classification || sysMeta.shortName,
-    location: curated?.location || `Anatomical classification: ${groupTrail} (${sysMeta.name}).`,
-    description:
-      curated?.description ||
-      `${organ.name_en}${latin ? ` (${latin})` : ""} is a segmented anatomical structure belonging to ${groupTrail} in the ${sysMeta.name}.`,
-    functionText:
-      curated?.function ||
-      `Contributes to the structural and physiological organization of ${groupTrail}. Use Isolate, Ghost, or Cross-Section tools to examine its 3D spatial relationships.`,
-    clinicalNotes:
-      curated?.clinicalNotes ||
-      "Examine adjacent neurovascular bundles and bony landmarks using Ghost (X) and Cross-Section slicing to appreciate clinical surgical relations.",
+    location: isUterineTube
+      ? "Extends laterally from the uterine cornu to the ovary within the superior free margin of the broad ligament."
+      : curated?.location || `Anatomical classification: ${groupTrail} (${sysMeta.name}).`,
+    description: isUterineTube
+      ? "Paired muscular, ciliated conduit (~10 cm) subdivided into infundibulum (with fimbriae), ampulla, isthmus, and intramural part."
+      : curated?.description ||
+        `${organ.name_en}${latin ? ` (${latin})` : ""} is a segmented anatomical structure belonging to ${groupTrail} in the ${sysMeta.name}.`,
+    functionText: isUterineTube
+      ? "Captures the ovulated oocyte via fimbriae, hosts fertilization in the ampulla, and transports the embryo to the uterus."
+      : curated?.function ||
+        `Contributes to the structural and physiological organization of ${groupTrail}. Use Isolate, Ghost, or Cross-Section tools to examine its 3D spatial relationships.`,
+    clinicalNotes: isUterineTube
+      ? "The ampulla is the most common site of both normal fertilization and ectopic (tubal) pregnancy."
+      : curated?.clinicalNotes ||
+        "Examine adjacent neurovascular bundles and bony landmarks using Ghost (X) and Cross-Section slicing to appreciate clinical surgical relations.",
     relations: curated?.relations ?? [],
     microInset: curated?.microInset ?? inferMicroInset(organ.system, organ.name_en),
     fmaId,

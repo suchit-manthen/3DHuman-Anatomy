@@ -52,7 +52,7 @@ export interface AnatomyState extends AnatomySnapshot {
   shortcutsOpen: boolean;
   activeInset: MicroInsetSlug | null;
   mobileSheetSnap: "collapsed" | "peek" | "expanded";
-  mobileTab: "info" | "systems" | "learn";
+  mobileTab: "info" | "systems" | "learn" | "processes";
   activeTourId: string | null;
   activeTourStep: number;
   deepDiveOpen: boolean;
@@ -62,6 +62,9 @@ export interface AnatomyState extends AnatomySnapshot {
   activeProcessStep: number;
   processHighlightIds: string[];
   preProcessSnapshot: AnatomySnapshot | null;
+  preProcessSex: SexModel | null;
+  preProcessSelectedOrganId: string | null;
+  preProcessSelectedInfo: ResolvedOrganInfo | null;
   quizHighlightIds: string[];
   quizCorrectIds: string[];
   quizWrongId: string | null;
@@ -104,7 +107,7 @@ export interface AnatomyState extends AnatomySnapshot {
   setShortcutsOpen: (v: boolean) => void;
   setActiveInset: (slug: MicroInsetSlug | null) => void;
   setMobileSheetSnap: (snap: "collapsed" | "peek" | "expanded") => void;
-  setMobileTab: (tab: "info" | "systems" | "learn") => void;
+  setMobileTab: (tab: "info" | "systems" | "learn" | "processes") => void;
   setQuizState: (patch: Partial<Pick<AnatomyState, "quizHighlightIds" | "quizCorrectIds" | "quizWrongId" | "quizAwaitingPin">>) => void;
   startTour: (tourId: string | null) => void;
   setTourStep: (step: number) => void;
@@ -215,12 +218,19 @@ function buildProcessSlidePatch(
   ) as Record<SystemSlug, boolean>;
 
   return {
-    ...(sexChanged ? { sex: targetSex, loadedSystems: {}, loadingProgress: {}, selectedOrganId: null, selectedInfo: null } : {}),
+    ...(sexChanged ? { sex: targetSex, loadedSystems: {}, loadingProgress: {} } : {}),
     mode: "atlas",
     deepDiveOpen: false,
     activeProcessId: deck.id,
     activeProcessStep: clampedStep,
     preProcessSnapshot: savePreSnapshot ? s.preProcessSnapshot ?? capture(s) : s.preProcessSnapshot,
+    preProcessSex: savePreSnapshot ? s.preProcessSex ?? s.sex : s.preProcessSex,
+    preProcessSelectedOrganId: savePreSnapshot ? s.preProcessSelectedOrganId ?? s.selectedOrganId : s.preProcessSelectedOrganId,
+    preProcessSelectedInfo: savePreSnapshot ? s.preProcessSelectedInfo ?? s.selectedInfo : s.preProcessSelectedInfo,
+    // Clear stale selection so previous system's inspector never lingers on a new stage
+    selectedOrganId: null,
+    selectedInfo: null,
+    quickCardDismissed: true,
     visibleSystems: nextVisible,
     hiddenKeys: [],
     isolatedKeys: targets.highlightOrganIds,
@@ -275,6 +285,9 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
   activeProcessStep: 0,
   processHighlightIds: [],
   preProcessSnapshot: null,
+  preProcessSex: null,
+  preProcessSelectedOrganId: null,
+  preProcessSelectedInfo: null,
   quizHighlightIds: [],
   quizCorrectIds: [],
   quizWrongId: null,
@@ -304,6 +317,9 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
         activeProcessId: null,
         processHighlightIds: [],
         preProcessSnapshot: null,
+        preProcessSex: null,
+        preProcessSelectedOrganId: null,
+        preProcessSelectedInfo: null,
         hoveredKey: null,
         hoveredName: null,
         cameraGoal: { position: cam.pos, target: cam.target, nonce: ++goalCounter },
@@ -535,13 +551,24 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
     set((s) => {
       if (!processId) {
         const restored = s.preProcessSnapshot;
-        const cam = getPresetCamera(s.sex, "reset");
+        const restoreSex = s.preProcessSex ?? s.sex;
+        const sexChanged = restoreSex !== s.sex;
+        const cam = getPresetCamera(restoreSex, "reset");
         return {
           ...(restored ?? { isolatedKeys: [], ghostOthers: false }),
+          sex: restoreSex,
+          ...(sexChanged ? { loadedSystems: {}, loadingProgress: {} } : {}),
+          selectedOrganId: s.preProcessSelectedOrganId,
+          selectedInfo: s.preProcessSelectedInfo,
+          focusRequestOrganId: null,
+          quickCardDismissed: true,
           activeProcessId: null,
           activeProcessStep: 0,
           processHighlightIds: [],
           preProcessSnapshot: null,
+          preProcessSex: null,
+          preProcessSelectedOrganId: null,
+          preProcessSelectedInfo: null,
           cameraGoal: { position: cam.pos, target: cam.target, nonce: ++goalCounter },
           announcement: "Exited process slideshow.",
         };
@@ -612,6 +639,9 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
         activeProcessId: null,
         processHighlightIds: [],
         preProcessSnapshot: null,
+        preProcessSex: null,
+        preProcessSelectedOrganId: null,
+        preProcessSelectedInfo: null,
         cameraGoal: { position: cam.pos, target: cam.target, nonce: ++goalCounter },
         announcement: "Scene and camera reset.",
       };
