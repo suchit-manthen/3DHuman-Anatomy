@@ -1,0 +1,914 @@
+import { useEffect, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  GraduationCap,
+  HelpCircle,
+  Layers,
+  Maximize2,
+  Minimize2,
+  Moon,
+  PanelLeft,
+  PanelRight,
+  Redo2,
+  RotateCcw,
+  RotateCw,
+  Scissors,
+  Search,
+  Share2,
+  Sparkles,
+  Sun,
+  Tag,
+  Undo2,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import { STUDY_TOURS } from "./data/systems";
+import { AnatomyViewport } from "./scene/AnatomyViewport";
+import { DeepDiveStudio } from "./components/DeepDiveStudio";
+import { InspectorPanel } from "./components/InspectorPanel";
+import { LearnPanel } from "./components/LearnPanel";
+import { LicensesView } from "./components/LicensesView";
+import { MicroAnatomyModal } from "./components/MicroAnatomyModal";
+import { ProcessSlideshow } from "./components/ProcessSlideshow";
+import { QuickStructureCard } from "./components/QuickStructureCard";
+import { QuickSystemRail } from "./components/QuickSystemRail";
+import { SearchModal } from "./components/SearchModal";
+import { SystemsPanel } from "./components/SystemsPanel";
+import { ViewportBreadcrumbs } from "./components/ViewportBreadcrumbs";
+import { syncUrlWithState, useAnatomyStore, type ClipAxis } from "./store/useAnatomyStore";
+
+type ViewportClass = "mobile" | "tablet" | "desktop-compact" | "desktop-wide";
+
+function classifyViewport(width: number): ViewportClass {
+  if (width < 768) return "mobile";
+  if (width < 1024) return "tablet";
+  if (width < 1280) return "desktop-compact";
+  return "desktop-wide";
+}
+
+function useViewportClass(): ViewportClass {
+  const [cls, setCls] = useState<ViewportClass>(() =>
+    typeof window !== "undefined" ? classifyViewport(window.innerWidth) : "desktop-wide"
+  );
+  useEffect(() => {
+    const update = () => setCls(classifyViewport(window.innerWidth));
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  return cls;
+}
+
+export function App() {
+  const vp = useViewportClass();
+  const isMobile = vp === "mobile";
+  const isTablet = vp === "tablet";
+  const isCompactDesktop = vp === "desktop-compact";
+
+  const [pinAttempt, setPinAttempt] = useState<{ organId: string; nonce: number } | null>(null);
+  const [deckVersion, setDeckVersion] = useState(0);
+  const [shareToast, setShareToast] = useState(false);
+
+  const sex = useAnatomyStore((s) => s.sex);
+  const setSex = useAnatomyStore((s) => s.setSex);
+  const mode = useAnatomyStore((s) => s.mode);
+  const setMode = useAnatomyStore((s) => s.setMode);
+  const theme = useAnatomyStore((s) => s.theme);
+  const toggleTheme = useAnatomyStore((s) => s.toggleTheme);
+  const quality = useAnatomyStore((s) => s.quality);
+  const setQuality = useAnatomyStore((s) => s.setQuality);
+  const manifest = useAnatomyStore((s) => s.manifest);
+  const leftPanelOpen = useAnatomyStore((s) => s.leftPanelOpen);
+  const rightPanelOpen = useAnatomyStore((s) => s.rightPanelOpen);
+  const setLeftPanelOpen = useAnatomyStore((s) => s.setLeftPanelOpen);
+  const setRightPanelOpen = useAnatomyStore((s) => s.setRightPanelOpen);
+  const focusMode = useAnatomyStore((s) => s.focusMode);
+  const toggleFocusMode = useAnatomyStore((s) => s.toggleFocusMode);
+  const layerDepth = useAnatomyStore((s) => s.layerDepth);
+  const setLayerDepth = useAnatomyStore((s) => s.setLayerDepth);
+  const peelMode = useAnatomyStore((s) => s.peelMode);
+  const togglePeelMode = useAnatomyStore((s) => s.togglePeelMode);
+  const showLabels = useAnatomyStore((s) => s.showLabels);
+  const toggleLabels = useAnatomyStore((s) => s.toggleLabels);
+  const clipAxis = useAnatomyStore((s) => s.clipAxis);
+  const clipPosition = useAnatomyStore((s) => s.clipPosition);
+  const setClip = useAnatomyStore((s) => s.setClip);
+  const undo = useAnatomyStore((s) => s.undo);
+  const redo = useAnatomyStore((s) => s.redo);
+  const undoCount = useAnatomyStore((s) => s.undoStack.length);
+  const redoCount = useAnatomyStore((s) => s.redoStack.length);
+  const resetScene = useAnatomyStore((s) => s.resetScene);
+  const setSearchOpen = useAnatomyStore((s) => s.setSearchOpen);
+  const shortcutsOpen = useAnatomyStore((s) => s.shortcutsOpen);
+  const setShortcutsOpen = useAnatomyStore((s) => s.setShortcutsOpen);
+  const activeInset = useAnatomyStore((s) => s.activeInset);
+  const setActiveInset = useAnatomyStore((s) => s.setActiveInset);
+  const setPresetView = useAnatomyStore((s) => s.setPresetView);
+  const stepCamera = useAnatomyStore((s) => s.stepCamera);
+  const announcement = useAnatomyStore((s) => s.announcement);
+  const mobileSheetSnap = useAnatomyStore((s) => s.mobileSheetSnap);
+  const setMobileSheetSnap = useAnatomyStore((s) => s.setMobileSheetSnap);
+  const mobileTab = useAnatomyStore((s) => s.mobileTab);
+  const setMobileTab = useAnatomyStore((s) => s.setMobileTab);
+  const activeTourId = useAnatomyStore((s) => s.activeTourId);
+  const activeTourStep = useAnatomyStore((s) => s.activeTourStep);
+  const setTourStep = useAnatomyStore((s) => s.setTourStep);
+  const startTour = useAnatomyStore((s) => s.startTour);
+  const setVisibleSystemsDirect = useAnatomyStore((s) => s.setVisibleSystemsDirect);
+  const requestFocusOrgan = useAnatomyStore((s) => s.requestFocusOrgan);
+  const flyTo = useAnatomyStore((s) => s.flyTo);
+  const selectedOrganId = useAnatomyStore((s) => s.selectedOrganId);
+  const selectedInfo = useAnatomyStore((s) => s.selectedInfo);
+  const quickCardDismissed = useAnatomyStore((s) => s.quickCardDismissed);
+  const dismissQuickCard = useAnatomyStore((s) => s.dismissQuickCard);
+  const hideKey = useAnatomyStore((s) => s.hideKey);
+  const isolateKey = useAnatomyStore((s) => s.isolateKey);
+  const deepDiveOpen = useAnatomyStore((s) => s.deepDiveOpen);
+  const enterDeepDive = useAnatomyStore((s) => s.enterDeepDive);
+  const activeProcessId = useAnatomyStore((s) => s.activeProcessId);
+  const startProcess = useAnatomyStore((s) => s.startProcess);
+  const quizAwaitingPin = useAnatomyStore((s) => s.quizAwaitingPin);
+
+  const runViewTransition = (fn: () => void) => {
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => void };
+    if (typeof doc.startViewTransition === "function") {
+      doc.startViewTransition(fn);
+    } else {
+      fn();
+    }
+  };
+
+  // Only collapse into overlay drawers below 1024px (tablets) — laptops (>=1024px) ALWAYS stay open!
+  useEffect(() => {
+    if (isTablet) {
+      setLeftPanelOpen(false);
+      setRightPanelOpen(false);
+    } else if (!isMobile && !focusMode) {
+      setLeftPanelOpen(true);
+      setRightPanelOpen(true);
+    }
+  }, [isTablet, isMobile, focusMode, setLeftPanelOpen, setRightPanelOpen]);
+
+  useEffect(() => {
+    const unsub = useAnatomyStore.subscribe((state) => syncUrlWithState(state));
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen(true);
+        return;
+      }
+      if (typing) return;
+      if (e.key === "/") {
+        e.preventDefault();
+        setSearchOpen(true);
+      } else if (e.key === "Escape") {
+        setSearchOpen(false);
+        setShortcutsOpen(false);
+        setActiveInset(null);
+      } else if (e.key.toLowerCase() === "r") {
+        resetScene();
+      } else if (e.key.toLowerCase() === "f") {
+        toggleFocusMode();
+      } else if (e.key.toLowerCase() === "p") {
+        togglePeelMode();
+      } else if (e.key.toLowerCase() === "h") {
+        const k = useAnatomyStore.getState().selectedOrganId;
+        if (k) useAnatomyStore.getState().hideKey(k);
+      } else if (e.key.toLowerCase() === "i") {
+        const k = useAnatomyStore.getState().selectedOrganId;
+        if (k) useAnatomyStore.getState().isolateKey(k, false);
+      } else if (e.key.toLowerCase() === "x") {
+        useAnatomyStore.getState().toggleGhostOthers();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if (e.key === "[") {
+        setLayerDepth(layerDepth - 10);
+      } else if (e.key === "]") {
+        setLayerDepth(layerDepth + 10);
+      } else if (e.key === "ArrowLeft") {
+        stepCamera("rotate", -0.22);
+      } else if (e.key === "ArrowRight") {
+        stepCamera("rotate", 0.22);
+      } else if (e.key === "+" || e.key === "=") {
+        stepCamera("zoom", -0.16);
+      } else if (e.key === "-") {
+        stepCamera("zoom", 0.16);
+      } else if (e.key === "1") setPresetView("anterior");
+      else if (e.key === "2") setPresetView("posterior");
+      else if (e.key === "3") setPresetView("right");
+      else if (e.key === "4") setPresetView("left");
+      else if (e.key === "5") setPresetView("superior");
+      else if (e.key === "6") setPresetView("inferior");
+      else if (e.key === "?") setShortcutsOpen(!shortcutsOpen);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [layerDepth, redo, resetScene, setActiveInset, setLayerDepth, setPresetView, setSearchOpen, setShortcutsOpen, shortcutsOpen, stepCamera, toggleFocusMode, togglePeelMode, undo]);
+
+  const activeTour = activeTourId ? STUDY_TOURS.find((t) => t.id === activeTourId) : null;
+  const tourStepObj = activeTour?.steps[activeTourStep];
+
+  const handleShare = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setShareToast(true);
+      setTimeout(() => setShareToast(false), 2000);
+    } catch {
+      // Clipboard denied cleanly ignored
+    }
+  };
+
+  const leftWidth = isCompactDesktop ? "w-[236px]" : "w-[268px]";
+  const rightWidth = isCompactDesktop ? "w-[292px]" : "w-[336px]";
+
+  return (
+    <div className="flex h-dvh w-full flex-col overflow-hidden" style={{ background: "var(--surface-canvas-a)", color: "var(--text-primary)" }}>
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
+
+      {/* Top Clinical Navigation Bar */}
+      <header
+        className="z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3"
+        style={{
+          background: "var(--surface-panel)",
+          borderColor: "var(--border-hairline)",
+          paddingTop: "env(safe-area-inset-top)",
+        }}
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="var(--accent)" strokeWidth="2" aria-hidden="true">
+              <circle cx="12" cy="5" r="2.2" />
+              <path d="M12 7.5v8M8.5 10.5L12 9.5l3.5 1M9.5 21l2.5-5.5 2.5 5.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span className="truncate text-sm font-semibold tracking-tight">Corpus Atlas</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className="hidden h-8 w-52 items-center gap-2 rounded-md border px-2.5 text-xs md:flex lg:w-72"
+            style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)", color: "var(--text-muted)" }}
+          >
+            <Search className="h-3.5 w-3.5 shrink-0" />
+            <span className="flex-1 truncate text-left">
+              Search {(manifest?.organs.length ?? 3478).toLocaleString()} structures...
+            </span>
+            <kbd className="rounded border px-1 py-0.5 text-[10px]" style={{ borderColor: "var(--border-strong)" }}>
+              Ctrl+K
+            </kbd>
+          </button>
+        </div>
+
+        {/* Center controls: Male / Female switcher */}
+        <div
+          className="inline-flex rounded-md border p-0.5 text-xs font-medium"
+          role="group"
+          aria-label="Reference body sex"
+          style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)" }}
+        >
+          {(["male", "female"] as const).map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setSex(s)}
+              className="rounded border px-2.5 py-1 capitalize"
+              style={{
+                background: sex === s ? "var(--surface-elevated)" : "transparent",
+                borderColor: sex === s ? "var(--border-strong)" : "transparent",
+                color: sex === s ? "var(--text-primary)" : "var(--text-muted)",
+                boxShadow: sex === s ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+              }}
+            >
+              {isMobile ? (s === "male" ? "M" : "F") : s}
+            </button>
+          ))}
+        </div>
+
+        {/* Right controls */}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            aria-label="Open search"
+            className="flex h-8 w-8 items-center justify-center rounded-md border md:hidden"
+            style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
+          >
+            <Search className="h-4 w-4" />
+          </button>
+
+          <nav
+            className="hidden items-center gap-0.5 rounded-md border p-0.5 text-xs font-medium sm:flex"
+            style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)" }}
+          >
+            {(
+              [
+                ["atlas", "Atlas"],
+                ["learn", "Learn"],
+                ["licenses", "Licenses"],
+              ] as const
+            ).map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMode(m)}
+                className="rounded border px-2.5 py-1"
+                style={{
+                  background: mode === m && !activeProcessId ? "var(--surface-elevated)" : "transparent",
+                  borderColor: mode === m && !activeProcessId ? "var(--border-strong)" : "transparent",
+                  color: mode === m && !activeProcessId ? "var(--text-primary)" : "var(--text-muted)",
+                  boxShadow: mode === m && !activeProcessId ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+                }}
+              >
+                {label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => runViewTransition(() => startProcess(activeProcessId ? null : "respiratory"))}
+              className="rounded border px-2.5 py-1"
+              style={{
+                background: activeProcessId ? "var(--accent-tint)" : "transparent",
+                borderColor: activeProcessId ? "var(--accent)" : "transparent",
+                color: activeProcessId ? "var(--accent)" : "var(--text-muted)",
+              }}
+            >
+              Processes
+            </button>
+          </nav>
+
+          {/* Render Quality Toggle (High N8AO vs Lite) */}
+          {!isMobile && (
+            <button
+              type="button"
+              onClick={() => setQuality(quality === "high" ? "balanced" : quality === "balanced" ? "mobile" : "high")}
+              title={`Rendering quality: ${quality === "high" ? "High (N8AO + MSAA)" : quality === "balanced" ? "Balanced (Half-Res N8AO)" : "Lite (No Post-FX)"}`}
+              aria-label="Cycle render quality"
+              className="hidden h-8 items-center gap-1 rounded-md border px-2 text-[11px] font-medium lg:inline-flex"
+              style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
+            >
+              <Sparkles className="h-3.5 w-3.5" style={{ color: quality === "high" ? "var(--accent)" : "var(--text-muted)" }} />
+              <span className="capitalize">{quality === "mobile" ? "Lite" : quality}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
+            className="flex h-8 w-8 items-center justify-center rounded-md border"
+            style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
+          >
+            {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShortcutsOpen(true)}
+            aria-label="Keyboard shortcuts"
+            className="hidden h-8 w-8 items-center justify-center rounded-md border md:flex"
+            style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
+          >
+            <HelpCircle className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content Area */}
+      {mode === "licenses" ? (
+        <main className="min-h-0 flex-1 overflow-hidden">
+          <LicensesView />
+        </main>
+      ) : (
+        <main className="relative flex min-h-0 flex-1 overflow-hidden">
+          {/* Persistent QuickSystemRail when left drawer is closed on desktop/tablet */}
+          {!isMobile && !deepDiveOpen && !leftPanelOpen && <QuickSystemRail />}
+
+          {/* Left Rail: docked on desktop (>=1024px), overlay drawer on tablet (768-1023px) */}
+          {!isMobile && !deepDiveOpen && leftPanelOpen && (
+            <aside
+              className={`atlas-panel-smooth z-20 h-full ${leftWidth} shrink-0 border-r ${isTablet ? "absolute left-0 top-0" : ""}`}
+              style={{
+                background: "var(--surface-panel)",
+                borderColor: "var(--border-hairline)",
+                boxShadow: isTablet ? "var(--shadow-float)" : "none",
+              }}
+              aria-label="Anatomy navigation"
+            >
+              <SystemsPanel />
+            </aside>
+          )}
+
+          {/* Center 3D Viewport */}
+          <div className="relative min-w-0 flex-1">
+            <AnatomyViewport
+              isMobile={isMobile}
+              onPinClick={(organId) => setPinAttempt({ organId, nonce: Date.now() })}
+            />
+
+            {!deepDiveOpen && <ViewportBreadcrumbs />}
+
+            {/* Floating Crisp Quick-Info Card on structure selection */}
+            {!isMobile &&
+              !deepDiveOpen &&
+              !activeProcessId &&
+              !quizAwaitingPin &&
+              !quickCardDismissed &&
+              selectedOrganId &&
+              selectedInfo && (
+                <QuickStructureCard
+                  info={selectedInfo}
+                  onOpenDeepDive={() => runViewTransition(() => enterDeepDive(selectedOrganId))}
+                  onHide={() => hideKey(selectedOrganId)}
+                  onIsolate={() => isolateKey(selectedOrganId, false)}
+                  onClose={dismissQuickCard}
+                />
+              )}
+
+            {/* Interactive System Process Slideshow Overlay */}
+            {!deepDiveOpen && activeProcessId && <ProcessSlideshow />}
+
+            {/* Guided Study Tour banner */}
+            {activeTour && tourStepObj && (
+              <div
+                className="absolute inset-x-3 top-12 z-20 mx-auto max-w-md rounded-md border p-3"
+                style={{ background: "var(--surface-panel)", borderColor: "var(--accent)", boxShadow: "var(--shadow-float)" }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
+                      {activeTour.title} · Step {activeTourStep + 1}/{activeTour.steps.length}
+                    </div>
+                    <div className="text-sm font-semibold">{tourStepObj.title}</div>
+                    <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+                      {tourStepObj.caption}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => startTour(null)}
+                    aria-label="Close study tour"
+                    className="flex h-6 w-6 items-center justify-center rounded"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="mt-2 flex justify-between">
+                  <button
+                    type="button"
+                    disabled={activeTourStep === 0}
+                    onClick={() => {
+                      const prev = activeTourStep - 1;
+                      setTourStep(prev);
+                      const st = activeTour.steps[prev];
+                      setVisibleSystemsDirect(st.visibleSystems);
+                      requestFocusOrgan(st.organId, st.visibleSystems[0]);
+                      if (st.camera) flyTo(st.camera.pos, st.camera.target);
+                    }}
+                    className="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs disabled:opacity-40"
+                    style={{ borderColor: "var(--border-hairline)" }}
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" /> Prev
+                  </button>
+                  <button
+                    type="button"
+                    disabled={activeTourStep + 1 >= activeTour.steps.length}
+                    onClick={() => {
+                      const nxt = activeTourStep + 1;
+                      setTourStep(nxt);
+                      const st = activeTour.steps[nxt];
+                      setVisibleSystemsDirect(st.visibleSystems);
+                      requestFocusOrgan(st.organId, st.visibleSystems[0]);
+                      if (st.camera) flyTo(st.camera.pos, st.camera.target);
+                    }}
+                    className="inline-flex items-center gap-1 rounded px-2.5 py-0.5 text-xs font-medium text-white disabled:opacity-40"
+                    style={{ background: "var(--accent)" }}
+                  >
+                    Next <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Desktop Panel Toggle Handles */}
+            {!isMobile && !deepDiveOpen && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setLeftPanelOpen(!leftPanelOpen)}
+                  aria-label="Toggle systems drawer"
+                  className="absolute top-3 z-30 flex h-8 w-8 items-center justify-center rounded-md border"
+                  style={{
+                    left: isTablet && leftPanelOpen ? "276px" : "12px",
+                    background: "var(--surface-panel)",
+                    borderColor: "var(--border-hairline)",
+                    boxShadow: "var(--shadow-float)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <PanelLeft className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRightPanelOpen(!rightPanelOpen)}
+                  aria-label="Toggle inspector drawer"
+                  className="absolute top-3 z-30 flex h-8 w-8 items-center justify-center rounded-md border"
+                  style={{
+                    right: isTablet && rightPanelOpen ? "344px" : "12px",
+                    background: "var(--surface-panel)",
+                    borderColor: "var(--border-hairline)",
+                    boxShadow: "var(--shadow-float)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <PanelRight className="h-4 w-4" />
+                </button>
+              </>
+            )}
+
+            {/* Floating WCAG 2.5.7 Non-Drag View & Orientation Controls */}
+            {!deepDiveOpen && !activeProcessId && (
+            <div
+              className={`absolute z-20 flex ${
+                isMobile ? "right-2.5 top-3 flex-col" : "bottom-[68px] left-1/2 -translate-x-1/2 flex-row"
+              } items-center gap-0.5 rounded-md border p-1`}
+              style={{
+                background: "var(--surface-panel)",
+                borderColor: "var(--border-hairline)",
+                boxShadow: "var(--shadow-float)",
+              }}
+              aria-label="Camera orientation and zoom controls"
+            >
+              {!isMobile && (
+                <>
+                  {(
+                    [
+                      ["anterior", "A", "Anterior view (1)"],
+                      ["posterior", "P", "Posterior view (2)"],
+                      ["right", "R", "Right lateral view (3)"],
+                      ["left", "L", "Left lateral view (4)"],
+                    ] as const
+                  ).map(([preset, short, title]) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setPresetView(preset)}
+                      title={title}
+                      className="flex h-7 w-7 items-center justify-center rounded text-xs font-semibold hover:opacity-80"
+                      style={{ color: "var(--text-primary)" }}
+                    >
+                      {short}
+                    </button>
+                  ))}
+                  <span className="mx-1 h-4 w-px" style={{ background: "var(--border-hairline)" }} />
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => stepCamera("rotate", -0.35)}
+                aria-label="Rotate left"
+                title="Rotate left (Arrow Left)"
+                className="flex h-8 w-8 items-center justify-center rounded hover:opacity-80 md:h-7 md:w-7"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => stepCamera("rotate", 0.35)}
+                aria-label="Rotate right"
+                title="Rotate right (Arrow Right)"
+                className="flex h-8 w-8 items-center justify-center rounded hover:opacity-80 md:h-7 md:w-7"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => stepCamera("zoom", -0.18)}
+                aria-label="Zoom in"
+                title="Zoom in (+)"
+                className="flex h-8 w-8 items-center justify-center rounded hover:opacity-80 md:h-7 md:w-7"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => stepCamera("zoom", 0.18)}
+                aria-label="Zoom out"
+                title="Zoom out (-)"
+                className="flex h-8 w-8 items-center justify-center rounded hover:opacity-80 md:h-7 md:w-7"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={resetScene}
+                aria-label="Reset camera and layers"
+                title="Reset scene (R)"
+                className="flex h-8 items-center justify-center rounded px-2 text-xs font-medium hover:opacity-80 md:h-7"
+                style={{ color: "var(--accent)" }}
+              >
+                Reset
+              </button>
+            </div>
+            )}
+
+            {/* Desktop Bottom Layer Depth + Clipping + Action Dock */}
+            {!isMobile && !deepDiveOpen && (
+              <div
+                className="thin-scroll absolute inset-x-0 bottom-0 z-20 flex h-[54px] items-center justify-between gap-2 overflow-x-auto whitespace-nowrap border-t px-2.5"
+                style={{ background: "var(--surface-panel)", borderColor: "var(--border-hairline)" }}
+              >
+                <div className="flex shrink-0 items-center gap-1.5 xl:gap-2">
+                  <Layers className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-muted)" }} />
+                  <span className="hidden shrink-0 text-xs font-medium xl:inline" style={{ color: "var(--text-secondary)" }}>
+                    Depth
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={layerDepth}
+                    onChange={(e) => setLayerDepth(Number(e.target.value))}
+                    aria-label="Anatomical layer depth from skeleton to superficial layers"
+                    className="clinical-slider w-16 xl:w-28"
+                  />
+                  <span className="w-7 shrink-0 text-[11px] tabular-nums" style={{ color: "var(--text-muted)" }}>
+                    {Math.round(layerDepth)}%
+                  </span>
+
+                  <span className="h-4 w-px shrink-0" style={{ background: "var(--border-hairline)" }} />
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Scissors className="h-3.5 w-3.5 shrink-0" style={{ color: clipAxis !== "none" ? "var(--accent)" : "var(--text-muted)" }} />
+                    <select
+                      value={clipAxis}
+                      onChange={(e) => setClip(e.target.value as ClipAxis)}
+                      aria-label="Cross-section clipping plane"
+                      className="shrink-0 whitespace-nowrap rounded border bg-transparent px-1 py-1 text-xs outline-none"
+                      style={{ borderColor: "var(--border-hairline)", color: "var(--text-primary)" }}
+                    >
+                      <option value="none">No Slice</option>
+                      <option value="axial">Axial</option>
+                      <option value="sagittal">Sagittal</option>
+                      <option value="coronal">Coronal</option>
+                    </select>
+                    {clipAxis !== "none" && (
+                      <input
+                        type="range"
+                        min={0.05}
+                        max={0.95}
+                        step={0.01}
+                        value={clipPosition}
+                        onChange={(e) => setClip(clipAxis, Number(e.target.value))}
+                        aria-label="Cross-section slice position"
+                        className="clinical-slider w-14 xl:w-20"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={togglePeelMode}
+                    className="rounded border px-2 py-1 text-xs font-medium"
+                    style={{
+                      borderColor: peelMode ? "var(--accent)" : "var(--border-hairline)",
+                      background: peelMode ? "var(--accent-tint)" : "transparent",
+                      color: peelMode ? "var(--accent)" : "var(--text-secondary)",
+                    }}
+                    title="Click meshes to hide (P)"
+                  >
+                    Peel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleLabels}
+                    className="inline-flex items-center gap-1 rounded border px-2 py-1 text-xs font-medium"
+                    style={{
+                      borderColor: showLabels ? "var(--accent)" : "var(--border-hairline)",
+                      background: showLabels ? "var(--accent-tint)" : "transparent",
+                      color: showLabels ? "var(--accent)" : "var(--text-secondary)",
+                    }}
+                  >
+                    <Tag className="h-3.5 w-3.5" />
+                    <span className="hidden xl:inline">Labels</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={undoCount === 0}
+                    onClick={undo}
+                    aria-label="Undo"
+                    className="flex h-7 w-7 items-center justify-center rounded border disabled:opacity-35"
+                    style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
+                  >
+                    <Undo2 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={redoCount === 0}
+                    onClick={redo}
+                    aria-label="Redo"
+                    className="flex h-7 w-7 items-center justify-center rounded border disabled:opacity-35"
+                    style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
+                  >
+                    <Redo2 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleShare}
+                    title="Copy shareable link"
+                    aria-label="Share"
+                    className="inline-flex h-7 items-center justify-center gap-1 rounded border px-1.5 text-xs font-medium xl:px-2"
+                    style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                    <span className="hidden xl:inline">{shareToast ? "Copied" : "Share"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleFocusMode}
+                    aria-label="Toggle focus mode"
+                    title="Focus mode (F)"
+                    className="flex h-7 w-7 items-center justify-center rounded border"
+                    style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
+                  >
+                    {focusMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Right Rail: docked on desktop (>=1024px), overlay drawer on tablet (768-1023px) */}
+          {!isMobile && !deepDiveOpen && rightPanelOpen && (
+            <aside
+              className={`atlas-panel-smooth z-20 h-full ${rightWidth} shrink-0 border-l ${isTablet ? "absolute right-0 top-0" : ""}`}
+              style={{
+                background: "var(--surface-panel)",
+                borderColor: "var(--border-hairline)",
+                boxShadow: isTablet ? "var(--shadow-float)" : "none",
+              }}
+              aria-label={mode === "learn" ? "Learning and quiz panel" : "Structure inspector"}
+            >
+              {mode === "learn" ? (
+                <LearnPanel
+                  pinAttempt={pinAttempt}
+                  deckVersion={deckVersion}
+                  onDeckChange={() => setDeckVersion((v) => v + 1)}
+                />
+              ) : (
+                <InspectorPanel onAddedToFsrs={() => setDeckVersion((v) => v + 1)} />
+              )}
+            </aside>
+          )}
+
+          {/* Mobile Canvas-First Bottom Sheet */}
+          {isMobile && !deepDiveOpen && (
+            <div
+              className="fixed inset-x-0 bottom-0 z-30 flex flex-col rounded-t-xl border-t transition-[height] duration-200"
+              style={{
+                background: "var(--surface-panel)",
+                borderColor: "var(--border-strong)",
+                boxShadow: "var(--shadow-float)",
+                height: mobileSheetSnap === "collapsed" ? "64px" : mobileSheetSnap === "peek" ? "44dvh" : "86dvh",
+                paddingBottom: "env(safe-area-inset-bottom)",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  setMobileSheetSnap(
+                    mobileSheetSnap === "collapsed" ? "peek" : mobileSheetSnap === "peek" ? "expanded" : "collapsed"
+                  )
+                }
+                aria-label="Toggle bottom sheet height"
+                className="flex shrink-0 flex-col items-center justify-center py-2"
+              >
+                <span className="h-1 w-10 rounded-full" style={{ background: "var(--border-strong)" }} />
+              </button>
+
+              {mobileSheetSnap !== "collapsed" && (
+                <div className="min-h-0 flex-1 overflow-hidden">
+                  {mobileTab === "systems" && <SystemsPanel />}
+                  {mobileTab === "info" && <InspectorPanel onAddedToFsrs={() => setDeckVersion((v) => v + 1)} />}
+                  {mobileTab === "learn" && (
+                    <LearnPanel
+                      pinAttempt={pinAttempt}
+                      deckVersion={deckVersion}
+                      onDeckChange={() => setDeckVersion((v) => v + 1)}
+                    />
+                  )}
+                </div>
+              )}
+
+              <div className="grid h-11 shrink-0 grid-cols-3 border-t text-xs font-medium" style={{ borderColor: "var(--border-hairline)" }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileTab("systems");
+                    setMobileSheetSnap("peek");
+                    setMode("atlas");
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5"
+                  style={{ color: mobileTab === "systems" ? "var(--accent)" : "var(--text-muted)" }}
+                >
+                  <Layers className="h-3.5 w-3.5" /> Systems
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileTab("info");
+                    setMobileSheetSnap("peek");
+                    setMode("atlas");
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5"
+                  style={{ color: mobileTab === "info" ? "var(--accent)" : "var(--text-muted)" }}
+                >
+                  <Tag className="h-3.5 w-3.5" /> Details
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileTab("learn");
+                    setMobileSheetSnap("peek");
+                    setMode("learn");
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5"
+                  style={{ color: mobileTab === "learn" ? "var(--accent)" : "var(--text-muted)" }}
+                >
+                  <GraduationCap className="h-3.5 w-3.5" /> Learn
+                </button>
+              </div>
+            </div>
+          )}
+        </main>
+      )}
+
+      {deepDiveOpen && <DeepDiveStudio onAddedToFsrs={() => setDeckVersion((v) => v + 1)} />}
+      <SearchModal />
+      {activeInset && <MicroAnatomyModal slug={activeInset} onClose={() => setActiveInset(null)} />}
+
+      {shortcutsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Keyboard shortcuts"
+          onClick={() => setShortcutsOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-lg border p-5"
+            style={{ background: "var(--surface-panel)", borderColor: "var(--border-strong)", boxShadow: "var(--shadow-float)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3">
+              <h2 className="text-base font-semibold">Keyboard Shortcuts</h2>
+              <button type="button" onClick={() => setShortcutsOpen(false)} aria-label="Close shortcuts" className="p-1">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              {[
+                ["Ctrl+K / /", "Search 3,742 structures"],
+                ["H", "Hide selected structure"],
+                ["I", "Isolate selected structure"],
+                ["X", "Ghost surroundings"],
+                ["P", "Toggle Peel mode"],
+                ["Ctrl+Z", "Undo visibility"],
+                ["[ / ]", "Layer depth down/up"],
+                ["1–6", "Anatomical views"],
+                ["Arrow Left/Right", "Orbit step"],
+                ["+ / -", "Zoom in / out"],
+                ["F", "Focus mode"],
+                ["R", "Reset view & layers"],
+              ].map(([k, desc]) => (
+                <div key={k} className="flex items-center justify-between gap-2 rounded border px-2 py-1.5" style={{ borderColor: "var(--border-hairline)" }}>
+                  <span style={{ color: "var(--text-secondary)" }}>{desc}</span>
+                  <kbd className="shrink-0 font-mono text-[10px] font-semibold">{k}</kbd>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

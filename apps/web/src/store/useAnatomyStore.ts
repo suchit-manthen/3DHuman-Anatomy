@@ -1,0 +1,638 @@
+import { create } from "zustand";
+import { ANATOMY_SYSTEMS, SYSTEM_MAP } from "../data/systems";
+import { SYSTEM_PROCESSES, resolveProcessSlideTargets } from "../data/systemProcesses";
+import type { AtlasManifest, MicroInsetSlug, RegionSlug, ResolvedOrganInfo, SexModel, SystemSlug } from "../data/types";
+
+export type AppMode = "atlas" | "learn" | "licenses";
+export type ThemeMode = "light" | "dark";
+export type ClipAxis = "none" | "axial" | "sagittal" | "coronal";
+export type ViewPreset = "anterior" | "posterior" | "left" | "right" | "superior" | "inferior" | "reset";
+export type QualityTier = "high" | "balanced" | "mobile";
+
+export interface CameraGoal {
+  position: [number, number, number];
+  target: [number, number, number];
+  nonce: number;
+}
+
+export interface AnatomySnapshot {
+  visibleSystems: Record<SystemSlug, boolean>;
+  systemOpacity: Record<SystemSlug, number>;
+  hiddenKeys: string[];
+  isolatedKeys: string[];
+  ghostOthers: boolean;
+  layerDepth: number;
+}
+
+export interface AnatomyState extends AnatomySnapshot {
+  sex: SexModel;
+  mode: AppMode;
+  theme: ThemeMode;
+  quality: QualityTier;
+  manifest: AtlasManifest | null;
+  loadedSystems: Partial<Record<SystemSlug, boolean>>;
+  loadingProgress: Partial<Record<SystemSlug, number>>;
+  selectedOrganId: string | null;
+  selectedInfo: ResolvedOrganInfo | null;
+  quickCardDismissed: boolean;
+  focusRequestOrganId: { organId: string; nonce: number } | null;
+  hoveredKey: string | null;
+  hoveredName: string | null;
+  hoverPos: { x: number; y: number } | null;
+  vesselFilter: "all" | "artery" | "vein";
+  showInvestingFascia: boolean;
+  peelMode: boolean;
+  showLabels: boolean;
+  clipAxis: ClipAxis;
+  clipPosition: number;
+  leftPanelOpen: boolean;
+  rightPanelOpen: boolean;
+  focusMode: boolean;
+  searchOpen: boolean;
+  shortcutsOpen: boolean;
+  activeInset: MicroInsetSlug | null;
+  mobileSheetSnap: "collapsed" | "peek" | "expanded";
+  mobileTab: "info" | "systems" | "learn";
+  activeTourId: string | null;
+  activeTourStep: number;
+  deepDiveOpen: boolean;
+  deepDiveSpinning: boolean;
+  preDeepDiveSnapshot: AnatomySnapshot | null;
+  activeProcessId: string | null;
+  activeProcessStep: number;
+  processHighlightIds: string[];
+  preProcessSnapshot: AnatomySnapshot | null;
+  quizHighlightIds: string[];
+  quizCorrectIds: string[];
+  quizWrongId: string | null;
+  quizAwaitingPin: boolean;
+  cameraGoal: CameraGoal | null;
+  cameraStepQueue: { kind: "rotate" | "zoom"; delta: number; nonce: number } | null;
+  undoStack: AnatomySnapshot[];
+  redoStack: AnatomySnapshot[];
+  announcement: string;
+
+  setSex: (sex: SexModel) => void;
+  setMode: (mode: AppMode) => void;
+  toggleTheme: () => void;
+  setQuality: (q: QualityTier) => void;
+  setManifest: (m: AtlasManifest) => void;
+  setSystemLoadProgress: (sys: SystemSlug, pct: number | null) => void;
+  markSystemLoaded: (sys: SystemSlug) => void;
+  selectOrgan: (organId: string | null, info: ResolvedOrganInfo | null, openPanel?: boolean) => void;
+  dismissQuickCard: () => void;
+  requestFocusOrgan: (organId: string, system?: SystemSlug) => void;
+  setHovered: (key: string | null, name: string | null, pos: { x: number; y: number } | null) => void;
+  toggleSystem: (slug: SystemSlug) => void;
+  setSystemOpacity: (slug: SystemSlug, value: number) => void;
+  soloSystem: (slug: SystemSlug) => void;
+  setVisibleSystemsDirect: (systems: SystemSlug[]) => void;
+  setVesselFilter: (f: "all" | "artery" | "vein") => void;
+  toggleInvestingFascia: () => void;
+  setLayerDepth: (val: number) => void;
+  hideKey: (key: string) => void;
+  unhideKey: (key: string) => void;
+  isolateKey: (key: string, ghost?: boolean) => void;
+  toggleGhostOthers: () => void;
+  togglePeelMode: () => void;
+  toggleLabels: () => void;
+  setClip: (axis: ClipAxis, position?: number) => void;
+  setLeftPanelOpen: (v: boolean) => void;
+  setRightPanelOpen: (v: boolean) => void;
+  toggleFocusMode: () => void;
+  setSearchOpen: (v: boolean) => void;
+  setShortcutsOpen: (v: boolean) => void;
+  setActiveInset: (slug: MicroInsetSlug | null) => void;
+  setMobileSheetSnap: (snap: "collapsed" | "peek" | "expanded") => void;
+  setMobileTab: (tab: "info" | "systems" | "learn") => void;
+  setQuizState: (patch: Partial<Pick<AnatomyState, "quizHighlightIds" | "quizCorrectIds" | "quizWrongId" | "quizAwaitingPin">>) => void;
+  startTour: (tourId: string | null) => void;
+  setTourStep: (step: number) => void;
+  enterDeepDive: (organId?: string) => void;
+  exitDeepDive: () => void;
+  toggleDeepDiveSpin: () => void;
+  setDeepDiveSpinning: (spinning: boolean) => void;
+  startProcess: (processId: string | null) => void;
+  setProcessStep: (step: number) => void;
+  flyTo: (position: [number, number, number], target: [number, number, number]) => void;
+  setPresetView: (preset: ViewPreset) => void;
+  focusRegion: (slug: RegionSlug, pos: [number, number, number], target: [number, number, number]) => void;
+  stepCamera: (kind: "rotate" | "zoom", delta: number) => void;
+  undo: () => void;
+  redo: () => void;
+  resetScene: () => void;
+  announce: (msg: string) => void;
+}
+
+export function defaultVisibilityForSex(sex: SexModel): Record<SystemSlug, boolean> {
+  return Object.fromEntries(
+    ANATOMY_SYSTEMS.map((s) => [s.slug, sex === "female" ? s.defaultVisibleFemale : s.defaultVisibleMale])
+  ) as Record<SystemSlug, boolean>;
+}
+
+const defaultOpacity = (): Record<SystemSlug, number> =>
+  Object.fromEntries(
+    ANATOMY_SYSTEMS.map((s) => [
+      s.slug,
+      s.slug === "integumentary" ? 0.36 : s.slug === "regional" ? 0.34 : 1,
+    ])
+  ) as Record<SystemSlug, number>;
+
+const capture = (s: AnatomyState): AnatomySnapshot => ({
+  visibleSystems: { ...s.visibleSystems },
+  systemOpacity: { ...s.systemOpacity },
+  hiddenKeys: [...s.hiddenKeys],
+  isolatedKeys: [...s.isolatedKeys],
+  ghostOthers: s.ghostOthers,
+  layerDepth: s.layerDepth,
+});
+
+const pushUndo = (s: AnatomyState) => [...s.undoStack.slice(-24), capture(s)];
+
+export function getPresetCamera(sex: SexModel, preset: ViewPreset): { pos: [number, number, number]; target: [number, number, number] } {
+  if (sex === "female") {
+    // Complete Whole-Body Female composite bounds: y in [0.008..1.63], center [0, 0.82, 0.01]
+    const t: [number, number, number] = [0, 0.82, 0.01];
+    switch (preset) {
+      case "anterior": return { pos: [0, 0.86, 3.04], target: t };
+      case "posterior": return { pos: [0, 0.86, -3.04], target: t };
+      case "right": return { pos: [-3.04, 0.86, 0.01], target: t };
+      case "left": return { pos: [3.04, 0.86, 0.01], target: t };
+      case "superior": return { pos: [0, 2.95, 0.24], target: t };
+      case "inferior": return { pos: [0, -1.1, 0.96], target: t };
+      default: return { pos: [0.44, 0.9, 3.04], target: t };
+    }
+  }
+  // Z-Anatomy Male Whole-Body bounds: y in [0.009..1.705], center [0, 0.86, 0.01]
+  const t: [number, number, number] = [0, 0.86, 0.01];
+  switch (preset) {
+    case "anterior": return { pos: [0, 0.9, 3.18], target: t };
+    case "posterior": return { pos: [0, 0.9, -3.18], target: t };
+    case "right": return { pos: [-3.18, 0.9, 0.01], target: t };
+    case "left": return { pos: [3.18, 0.9, 0.01], target: t };
+    case "superior": return { pos: [0, 3.1, 0.25], target: t };
+    case "inferior": return { pos: [0, -1.15, 1.0], target: t };
+    default: return { pos: [0.46, 0.94, 3.16], target: t };
+  }
+}
+
+function readInitialUrlState() {
+  if (typeof window === "undefined") return {};
+  const p = new URLSearchParams(window.location.search);
+  const sex: SexModel = p.get("sex") === "female" ? "female" : "male";
+  const layerRaw = Number(p.get("layer"));
+  const layerDepth = Number.isFinite(layerRaw) && p.has("layer") ? Math.min(100, Math.max(0, layerRaw)) : 68;
+  const sysParam = p.get("systems");
+  let visibleSystems = defaultVisibilityForSex(sex);
+  if (sysParam) {
+    const allowed = new Set(sysParam.split(","));
+    visibleSystems = Object.fromEntries(ANATOMY_SYSTEMS.map((s) => [s.slug, allowed.has(s.slug)])) as Record<SystemSlug, boolean>;
+  }
+  const hiddenKeys = p.get("hidden") ? p.get("hidden")!.split(",").filter(Boolean) : [];
+  const selectedOrganId = p.get("organ") || null;
+  return { sex, layerDepth, visibleSystems, hiddenKeys, selectedOrganId } as Partial<AnatomyState>;
+}
+
+let goalCounter = 1;
+const init = readInitialUrlState();
+const initSex: SexModel = init.sex ?? "male";
+
+function buildProcessSlidePatch(
+  s: AnatomyState,
+  processId: string,
+  stepIndex: number,
+  savePreSnapshot: boolean
+): Partial<AnatomyState> {
+  const deck = SYSTEM_PROCESSES.find((d) => d.id === processId) ?? SYSTEM_PROCESSES[0];
+  const clampedStep = Math.max(0, Math.min(deck.slides.length - 1, stepIndex));
+  const slide = deck.slides[clampedStep];
+  const targetSex: SexModel = deck.preferredSex ?? s.sex;
+  const sexChanged = targetSex !== s.sex;
+  const targets = resolveProcessSlideTargets(slide, targetSex);
+  const visSet = new Set(slide.visibleSystems);
+  const nextVisible = Object.fromEntries(
+    ANATOMY_SYSTEMS.map((x) => [x.slug, visSet.has(x.slug)])
+  ) as Record<SystemSlug, boolean>;
+
+  return {
+    ...(sexChanged ? { sex: targetSex, loadedSystems: {}, loadingProgress: {}, selectedOrganId: null, selectedInfo: null } : {}),
+    mode: "atlas",
+    deepDiveOpen: false,
+    activeProcessId: deck.id,
+    activeProcessStep: clampedStep,
+    preProcessSnapshot: savePreSnapshot ? s.preProcessSnapshot ?? capture(s) : s.preProcessSnapshot,
+    visibleSystems: nextVisible,
+    hiddenKeys: [],
+    isolatedKeys: targets.highlightOrganIds,
+    ghostOthers: slide.ghostOthers ?? true,
+    processHighlightIds: targets.highlightOrganIds,
+    focusRequestOrganId: { organId: targets.focusOrganId, nonce: ++goalCounter },
+    announcement: `${deck.shortTitle} stage ${clampedStep + 1} of ${deck.slides.length}: ${slide.title}.`,
+  };
+}
+
+export const useAnatomyStore = create<AnatomyState>((set) => ({
+  sex: initSex,
+  mode: "atlas",
+  theme: "light",
+  quality: "high",
+  manifest: null,
+  loadedSystems: {},
+  loadingProgress: {},
+  visibleSystems: init.visibleSystems ?? defaultVisibilityForSex(initSex),
+  systemOpacity: defaultOpacity(),
+  hiddenKeys: init.hiddenKeys ?? [],
+  isolatedKeys: [],
+  ghostOthers: false,
+  layerDepth: init.layerDepth ?? 68,
+  selectedOrganId: init.selectedOrganId ?? null,
+  selectedInfo: null,
+  quickCardDismissed: false,
+  focusRequestOrganId: null,
+  hoveredKey: null,
+  hoveredName: null,
+  hoverPos: null,
+  vesselFilter: "all",
+  showInvestingFascia: false,
+  peelMode: false,
+  showLabels: false,
+  clipAxis: "none",
+  clipPosition: 0.5,
+  leftPanelOpen: true,
+  rightPanelOpen: true,
+  focusMode: false,
+  searchOpen: false,
+  shortcutsOpen: false,
+  activeInset: null,
+  mobileSheetSnap: "collapsed",
+  mobileTab: "systems",
+  activeTourId: null,
+  activeTourStep: 0,
+  deepDiveOpen: false,
+  deepDiveSpinning: true,
+  preDeepDiveSnapshot: null,
+  activeProcessId: null,
+  activeProcessStep: 0,
+  processHighlightIds: [],
+  preProcessSnapshot: null,
+  quizHighlightIds: [],
+  quizCorrectIds: [],
+  quizWrongId: null,
+  quizAwaitingPin: false,
+  cameraGoal: null,
+  cameraStepQueue: null,
+  undoStack: [],
+  redoStack: [],
+  announcement: "",
+
+  setSex: (sex) =>
+    set(() => {
+      const cam = getPresetCamera(sex, "reset");
+      return {
+        sex,
+        visibleSystems: defaultVisibilityForSex(sex),
+        loadedSystems: {},
+        loadingProgress: {},
+        hiddenKeys: [],
+        isolatedKeys: [],
+        ghostOthers: false,
+        selectedOrganId: null,
+        selectedInfo: null,
+        quickCardDismissed: false,
+        deepDiveOpen: false,
+        preDeepDiveSnapshot: null,
+        activeProcessId: null,
+        processHighlightIds: [],
+        preProcessSnapshot: null,
+        hoveredKey: null,
+        hoveredName: null,
+        cameraGoal: { position: cam.pos, target: cam.target, nonce: ++goalCounter },
+        announcement:
+          sex === "female"
+            ? "Switched to Complete Female Whole-Body Atlas (NIH HRA CC BY 4.0 + Z-Anatomy CC BY-SA 4.0)."
+            : "Switched to Male Whole-Body Atlas (Z-Anatomy, CC BY-SA 4.0).",
+      };
+    }),
+
+  setMode: (mode) =>
+    set((s) => ({
+      mode,
+      ...(mode !== "atlas" ? { activeProcessId: null, processHighlightIds: [] } : {}),
+      ...(mode === "atlas" && s.mode === "learn"
+        ? { quizHighlightIds: [], quizCorrectIds: [], quizWrongId: null, quizAwaitingPin: false }
+        : {}),
+      announcement: `Entered ${mode === "atlas" ? "3D Atlas" : mode === "learn" ? "Learning Mode" : "Licenses and Attribution"}.`,
+    })),
+
+  toggleTheme: () =>
+    set((s) => {
+      const next = s.theme === "light" ? "dark" : "light";
+      if (typeof document !== "undefined") document.documentElement.dataset.theme = next;
+      return { theme: next };
+    }),
+
+  setQuality: (quality) => set({ quality }),
+  setManifest: (manifest) => set({ manifest }),
+
+  setSystemLoadProgress: (sys, pct) =>
+    set((s) => {
+      const next = { ...s.loadingProgress };
+      if (pct === null) delete next[sys];
+      else next[sys] = pct;
+      return { loadingProgress: next };
+    }),
+
+  markSystemLoaded: (sys) =>
+    set((s) => {
+      const nextProg = { ...s.loadingProgress };
+      delete nextProg[sys];
+      return { loadedSystems: { ...s.loadedSystems, [sys]: true }, loadingProgress: nextProg };
+    }),
+
+  selectOrgan: (organId, info, openPanel = true) =>
+    set((s) => ({
+      selectedOrganId: organId,
+      selectedInfo: info,
+      quickCardDismissed: false,
+      rightPanelOpen: openPanel && organId ? true : s.rightPanelOpen,
+      mobileSheetSnap: openPanel && organId ? "peek" : s.mobileSheetSnap,
+      mobileTab: openPanel && organId ? "info" : s.mobileTab,
+      announcement: info ? `Selected ${info.displayName}. Quick card and Inspector updated.` : "Selection cleared.",
+    })),
+
+  dismissQuickCard: () => set({ quickCardDismissed: true }),
+
+  requestFocusOrgan: (organId, system) =>
+    set((s) => ({
+      visibleSystems: system ? { ...s.visibleSystems, [system]: true } : s.visibleSystems,
+      hiddenKeys: s.hiddenKeys.filter((k) => k !== organId),
+      focusRequestOrganId: { organId, nonce: ++goalCounter },
+    })),
+
+  setHovered: (hoveredKey, hoveredName, hoverPos) => set({ hoveredKey, hoveredName, hoverPos }),
+
+  toggleSystem: (slug) =>
+    set((s) => {
+      const nextVal = !s.visibleSystems[slug];
+      return {
+        undoStack: pushUndo(s),
+        redoStack: [],
+        visibleSystems: { ...s.visibleSystems, [slug]: nextVal },
+        isolatedKeys: [],
+        announcement: `${SYSTEM_MAP[slug].name} ${nextVal ? "shown" : "hidden"}.`,
+      };
+    }),
+
+  setSystemOpacity: (slug, value) =>
+    set((s) => ({
+      systemOpacity: { ...s.systemOpacity, [slug]: Math.max(0.05, Math.min(1, value)) },
+      visibleSystems: value > 0.05 ? { ...s.visibleSystems, [slug]: true } : s.visibleSystems,
+    })),
+
+  soloSystem: (slug) =>
+    set((s) => ({
+      undoStack: pushUndo(s),
+      redoStack: [],
+      visibleSystems: Object.fromEntries(ANATOMY_SYSTEMS.map((x) => [x.slug, x.slug === slug])) as Record<SystemSlug, boolean>,
+      isolatedKeys: [],
+      ghostOthers: false,
+      announcement: `Soloed ${SYSTEM_MAP[slug].name}.`,
+    })),
+
+  setVisibleSystemsDirect: (systems) =>
+    set((s) => {
+      const setKeys = new Set(systems);
+      return {
+        undoStack: pushUndo(s),
+        redoStack: [],
+        visibleSystems: Object.fromEntries(ANATOMY_SYSTEMS.map((x) => [x.slug, setKeys.has(x.slug)])) as Record<SystemSlug, boolean>,
+        isolatedKeys: [],
+      };
+    }),
+
+  setVesselFilter: (vesselFilter) => set({ vesselFilter }),
+  toggleInvestingFascia: () => set((s) => ({ showInvestingFascia: !s.showInvestingFascia })),
+
+  setLayerDepth: (val) =>
+    set((s) => {
+      const clamped = Math.max(0, Math.min(100, val));
+      const available = new Set(s.manifest?.systems.map((x) => x.system) ?? ANATOMY_SYSTEMS.map((x) => x.slug));
+      const nextVis = { ...s.visibleSystems };
+      for (const sys of ANATOMY_SYSTEMS) {
+        if (!available.has(sys.slug)) {
+          nextVis[sys.slug] = false;
+        } else {
+          nextVis[sys.slug] = sys.defaultLayerOrder <= clamped;
+        }
+      }
+      return { layerDepth: clamped, visibleSystems: nextVis };
+    }),
+
+  hideKey: (key) =>
+    set((s) => ({
+      undoStack: pushUndo(s),
+      redoStack: [],
+      hiddenKeys: s.hiddenKeys.includes(key) ? s.hiddenKeys : [...s.hiddenKeys, key],
+      selectedOrganId: s.selectedOrganId === key ? null : s.selectedOrganId,
+      selectedInfo: s.selectedOrganId === key ? null : s.selectedInfo,
+      announcement: `Hid structure. Press Ctrl+Z to undo.`,
+    })),
+
+  unhideKey: (key) =>
+    set((s) => ({
+      undoStack: pushUndo(s),
+      redoStack: [],
+      hiddenKeys: s.hiddenKeys.filter((k) => k !== key),
+    })),
+
+  isolateKey: (key, ghost = false) =>
+    set((s) => ({
+      undoStack: pushUndo(s),
+      redoStack: [],
+      isolatedKeys: s.isolatedKeys.length === 1 && s.isolatedKeys[0] === key && s.ghostOthers === ghost ? [] : [key],
+      ghostOthers: ghost,
+      hiddenKeys: s.hiddenKeys.filter((k) => k !== key),
+      announcement: ghost ? `Ghosting surroundings around selection.` : `Isolated selected structure.`,
+    })),
+
+  toggleGhostOthers: () =>
+    set((s) => ({
+      ghostOthers: !s.ghostOthers,
+      isolatedKeys: !s.ghostOthers && s.selectedOrganId ? [s.selectedOrganId] : s.isolatedKeys,
+    })),
+
+  togglePeelMode: () =>
+    set((s) => ({
+      peelMode: !s.peelMode,
+      announcement: `Peel mode ${!s.peelMode ? "enabled: click any mesh to hide it" : "disabled"}.`,
+    })),
+
+  toggleLabels: () => set((s) => ({ showLabels: !s.showLabels })),
+
+  setClip: (clipAxis, position) =>
+    set((s) => ({ clipAxis, clipPosition: position !== undefined ? position : s.clipPosition })),
+
+  setLeftPanelOpen: (leftPanelOpen) => set({ leftPanelOpen }),
+  setRightPanelOpen: (rightPanelOpen) => set({ rightPanelOpen }),
+  toggleFocusMode: () =>
+    set((s) => {
+      const next = !s.focusMode;
+      return { focusMode: next, leftPanelOpen: !next, rightPanelOpen: !next };
+    }),
+  setSearchOpen: (searchOpen) => set({ searchOpen }),
+  setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
+  setActiveInset: (activeInset) => set({ activeInset }),
+  setMobileSheetSnap: (mobileSheetSnap) => set({ mobileSheetSnap }),
+  setMobileTab: (mobileTab) => set({ mobileTab }),
+  setQuizState: (patch) => set(patch),
+  startTour: (activeTourId) => set({ activeTourId, activeTourStep: 0 }),
+  setTourStep: (activeTourStep) => set({ activeTourStep }),
+
+  enterDeepDive: (organId) =>
+    set((s) => {
+      const targetId = organId ?? s.selectedOrganId;
+      if (!targetId) return s;
+      const reduced =
+        typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const snapshot = s.preDeepDiveSnapshot ?? capture(s);
+      const targetOrgan = s.manifest?.organs.find((o) => o.organ_id === targetId);
+      const targetSys = targetOrgan?.system ?? s.selectedInfo?.system;
+      return {
+        mode: "atlas",
+        activeProcessId: null,
+        processHighlightIds: [],
+        preDeepDiveSnapshot: snapshot,
+        deepDiveOpen: true,
+        deepDiveSpinning: !reduced,
+        visibleSystems: targetSys ? { ...s.visibleSystems, [targetSys]: true } : s.visibleSystems,
+        hiddenKeys: s.hiddenKeys.filter((k) => k !== targetId),
+        isolatedKeys: [targetId],
+        ghostOthers: false,
+        focusRequestOrganId: { organId: targetId, nonce: ++goalCounter },
+        announcement: `Entered Deep Dive studio view for ${targetOrgan?.name_en ?? s.selectedInfo?.displayName ?? targetId}. Press Escape to return.`,
+      };
+    }),
+
+  exitDeepDive: () =>
+    set((s) => {
+      if (!s.deepDiveOpen) return s;
+      const restored = s.preDeepDiveSnapshot;
+      const cam = getPresetCamera(s.sex, "reset");
+      return {
+        ...(restored ?? {}),
+        deepDiveOpen: false,
+        deepDiveSpinning: false,
+        preDeepDiveSnapshot: null,
+        cameraGoal: { position: cam.pos, target: cam.target, nonce: ++goalCounter },
+        announcement: "Returned to full body atlas.",
+      };
+    }),
+
+  toggleDeepDiveSpin: () => set((s) => ({ deepDiveSpinning: !s.deepDiveSpinning })),
+  setDeepDiveSpinning: (deepDiveSpinning) => set({ deepDiveSpinning }),
+
+  startProcess: (processId) =>
+    set((s) => {
+      if (!processId) {
+        const restored = s.preProcessSnapshot;
+        const cam = getPresetCamera(s.sex, "reset");
+        return {
+          ...(restored ?? { isolatedKeys: [], ghostOthers: false }),
+          activeProcessId: null,
+          activeProcessStep: 0,
+          processHighlightIds: [],
+          preProcessSnapshot: null,
+          cameraGoal: { position: cam.pos, target: cam.target, nonce: ++goalCounter },
+          announcement: "Exited process slideshow.",
+        };
+      }
+      return buildProcessSlidePatch(s, processId, 0, true);
+    }),
+
+  setProcessStep: (step) =>
+    set((s) => {
+      if (!s.activeProcessId) return s;
+      return buildProcessSlidePatch(s, s.activeProcessId, step, false);
+    }),
+
+  flyTo: (position, target) => set({ cameraGoal: { position, target, nonce: ++goalCounter } }),
+
+  setPresetView: (preset) =>
+    set((s) => {
+      const p = getPresetCamera(s.sex, preset);
+      return { cameraGoal: { position: p.pos, target: p.target, nonce: ++goalCounter } };
+    }),
+
+  focusRegion: (_slug, position, target) => set({ cameraGoal: { position, target, nonce: ++goalCounter } }),
+  stepCamera: (kind, delta) => set({ cameraStepQueue: { kind, delta, nonce: ++goalCounter } }),
+
+  undo: () =>
+    set((s) => {
+      if (!s.undoStack.length) return s;
+      const prev = s.undoStack[s.undoStack.length - 1];
+      return {
+        ...prev,
+        undoStack: s.undoStack.slice(0, -1),
+        redoStack: [...s.redoStack.slice(-24), capture(s)],
+        announcement: "Undid visibility change.",
+      };
+    }),
+
+  redo: () =>
+    set((s) => {
+      if (!s.redoStack.length) return s;
+      const next = s.redoStack[s.redoStack.length - 1];
+      return {
+        ...next,
+        undoStack: [...s.undoStack.slice(-24), capture(s)],
+        redoStack: s.redoStack.slice(0, -1),
+        announcement: "Redid visibility change.",
+      };
+    }),
+
+  resetScene: () =>
+    set((s) => {
+      const cam = getPresetCamera(s.sex, "reset");
+      return {
+        visibleSystems: defaultVisibilityForSex(s.sex),
+        systemOpacity: defaultOpacity(),
+        hiddenKeys: [],
+        isolatedKeys: [],
+        ghostOthers: false,
+        layerDepth: 68,
+        vesselFilter: "all",
+        peelMode: false,
+        clipAxis: "none",
+        clipPosition: 0.5,
+        selectedOrganId: null,
+        selectedInfo: null,
+        quickCardDismissed: false,
+        deepDiveOpen: false,
+        preDeepDiveSnapshot: null,
+        activeProcessId: null,
+        processHighlightIds: [],
+        preProcessSnapshot: null,
+        cameraGoal: { position: cam.pos, target: cam.target, nonce: ++goalCounter },
+        announcement: "Scene and camera reset.",
+      };
+    }),
+
+  announce: (announcement) => set({ announcement }),
+}));
+
+export function syncUrlWithState(state: AnatomyState) {
+  if (typeof window === "undefined") return;
+  const p = new URLSearchParams();
+  p.set("sex", state.sex);
+  p.set("layer", String(Math.round(state.layerDepth)));
+  const activeSystems = ANATOMY_SYSTEMS.filter((s) => state.visibleSystems[s.slug]).map((s) => s.slug);
+  if (activeSystems.length > 0 && activeSystems.length < ANATOMY_SYSTEMS.length) {
+    p.set("systems", activeSystems.join(","));
+  }
+  if (state.hiddenKeys.length > 0) p.set("hidden", state.hiddenKeys.slice(0, 40).join(","));
+  if (state.selectedOrganId) p.set("organ", state.selectedOrganId);
+  const next = `${window.location.pathname}?${p.toString()}`;
+  if (next !== `${window.location.pathname}${window.location.search}`) {
+    window.history.replaceState(null, "", next);
+  }
+}

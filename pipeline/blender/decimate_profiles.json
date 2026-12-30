@@ -1,0 +1,29 @@
+{
+  "desktop": {
+    "skeletal": 0.45,
+    "muscular": 0.40,
+    "circulatory": 0.55,
+    "nervous": 0.55,
+    "respiratory": 0.45,
+    "digestive": 0.45,
+    "urinary": 0.50,
+    "reproductive": 0.50,
+    "endocrine": 0.60,
+    "lymphatic": 0.55,
+    "integumentary": 0.35
+  },
+  "mobile": {
+    "skeletal": 0.22,
+    "muscular": 0.18,
+    "circulatory": 0.28,
+    "nervous": 0.28,
+    "respiratory": 0.22,
+    "digestive": 0.22,
+    "urinary": 0.25,
+    "reproductive": 0.25,
+    "endocrine": 0.30,
+    "lymphatic": 0.28,
+    "integumentary": 0.15
+  },
+  "preserve_min_triangles": 48
+}

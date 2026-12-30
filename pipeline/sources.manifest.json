@@ -1,0 +1,40 @@
+{
+  "baseUrl": "https://raw.githubusercontent.com/Nurkan1/Anatria-3D/main/public/anatomy",
+  "notices": [
+    { "remote": "LICENSE", "dest": "LICENSE" },
+    { "remote": "NOTICE", "dest": "NOTICE" }
+  ],
+  "male": {
+    "license": "CC-BY-SA-4.0",
+    "credit": "Z-Anatomy / BodyParts3D (DBCLS)",
+    "manifest": { "remote": "manifest.json", "dest": "male/manifest.json" },
+    "bundles": [
+      { "system": "skeletal", "remote": "skeletal_male.glb", "dest": "male/skeletal_male.glb", "loadOnStart": true },
+      { "system": "articular", "remote": "articular_male.glb", "dest": "male/articular_male.glb", "loadOnStart": false },
+      { "system": "muscular", "remote": "muscular_male.glb", "dest": "male/muscular_male.glb", "loadOnStart": false },
+      { "system": "cardiovascular", "remote": "cardiovascular_male.glb", "dest": "male/cardiovascular_male.glb", "loadOnStart": true },
+      { "system": "nervous", "remote": "nervous_male.glb", "dest": "male/nervous_male.glb", "loadOnStart": false },
+      { "system": "respiratory", "remote": "respiratory_male.glb", "dest": "male/respiratory_male.glb", "loadOnStart": true },
+      { "system": "digestive", "remote": "digestive_male.glb", "dest": "male/digestive_male.glb", "loadOnStart": true },
+      { "system": "renal", "remote": "renal_male.glb", "dest": "male/renal_male.glb", "loadOnStart": true },
+      { "system": "reproductive", "remote": "reproductive_male.glb", "dest": "male/reproductive_male.glb", "loadOnStart": false },
+      { "system": "endocrine", "remote": "endocrine_male.glb", "dest": "male/endocrine_male.glb", "loadOnStart": false },
+      { "system": "lymphatic", "remote": "lymphatic_male.glb", "dest": "male/lymphatic_male.glb", "loadOnStart": false },
+      { "system": "regional", "remote": "regional_male.glb", "dest": "male/regional_male.glb", "loadOnStart": false }
+    ]
+  },
+  "female": {
+    "license": "CC-BY-4.0",
+    "credit": "NIH Human Reference Atlas (HuBMAP) / Visible Human Female (NLM)",
+    "manifest": { "remote": "manifest_female.json", "dest": "female/manifest_female.json" },
+    "bundles": [
+      { "system": "skeletal", "remote": "skeletal_female.glb", "dest": "female/skeletal_female.glb", "loadOnStart": true },
+      { "system": "cardiovascular", "remote": "cardiovascular_female.glb", "dest": "female/cardiovascular_female.glb", "loadOnStart": true },
+      { "system": "digestive", "remote": "digestive_female.glb", "dest": "female/digestive_female.glb", "loadOnStart": true },
+      { "system": "renal", "remote": "renal_female.glb", "dest": "female/renal_female.glb", "loadOnStart": true },
+      { "system": "reproductive", "remote": "reproductive_female.glb", "dest": "female/reproductive_female.glb", "loadOnStart": true },
+      { "system": "lymphatic", "remote": "lymphatic_female.glb", "dest": "female/lymphatic_female.glb", "loadOnStart": true },
+      { "system": "integumentary", "remote": "integumentary_female.glb", "dest": "female/integumentary_female.glb", "loadOnStart": false }
+    ]
+  }
+}
