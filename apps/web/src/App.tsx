@@ -195,13 +195,21 @@ export function App() {
       } else if (e.key === "]") {
         setLayerDepth(layerDepth + 10);
       } else if (e.key === "ArrowLeft") {
-        stepCamera("rotate", -0.22);
+        e.preventDefault();
+        stepCamera(e.shiftKey ? "panX" : "rotate", e.shiftKey ? -0.14 : -0.22);
       } else if (e.key === "ArrowRight") {
-        stepCamera("rotate", 0.22);
+        e.preventDefault();
+        stepCamera(e.shiftKey ? "panX" : "rotate", e.shiftKey ? 0.14 : 0.22);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        stepCamera(e.shiftKey ? "panY" : "pitch", e.shiftKey ? 0.14 : -0.18);
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        stepCamera(e.shiftKey ? "panY" : "pitch", e.shiftKey ? -0.14 : 0.18);
       } else if (e.key === "+" || e.key === "=") {
-        stepCamera("zoom", -0.16);
+        stepCamera("zoom", -0.2);
       } else if (e.key === "-") {
-        stepCamera("zoom", 0.16);
+        stepCamera("zoom", 0.2);
       } else if (e.key === "1") setPresetView("anterior");
       else if (e.key === "2") setPresetView("posterior");
       else if (e.key === "3") setPresetView("right");
@@ -893,7 +901,9 @@ export function App() {
                 ["Ctrl+Z", "Undo visibility"],
                 ["[ / ]", "Layer depth down/up"],
                 ["1–6", "Anatomical views"],
-                ["Arrow Left/Right", "Orbit step"],
+                ["Arrow Keys", "Orbit (Shift: Pan)"],
+                ["Scroll Wheel", "Zoom to cursor"],
+                ["Dbl-Click BG", "Re-frame full body"],
                 ["+ / -", "Zoom in / out"],
                 ["F", "Focus mode"],
                 ["R", "Reset view & layers"],

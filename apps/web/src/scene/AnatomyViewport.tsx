@@ -10,6 +10,13 @@ import type { AtlasManifest, SystemSlug } from "../data/types";
 import { getPresetCamera, useAnatomyStore } from "../store/useAnatomyStore";
 import { loadSystemBundle, type AnatomyMeshRecord, type LoadedSystemGroup } from "./gltfLoader";
 import { createMaterialPool, getSelectionHighlightMaterial } from "./materials";
+import {
+  DEFAULT_PAN_BOUNDS,
+  applyCursorZoomStep,
+  clampOrbitTarget,
+  computeCursorZoomAnchor,
+  wheelDeltaToZoomFactor,
+} from "./cameraControls";
 import { LeaderLineLabels, type LeaderPin } from "./LeaderLineLabels";
 import { OrientationGizmo } from "./OrientationGizmo";
 import { PostProcessingEffects } from "./PostProcessingEffects";
@@ -60,7 +67,13 @@ function RealAnatomyScene({
   const lastGoalNonce = useRef(0);
   const lastStepNonce = useRef(0);
   const lastFocusNonce = useRef(0);
+  const initializedTargetRef = useRef(false);
   const activeGoal = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
+  const cursorZoomRef = useRef<{
+    anchor: THREE.Vector3;
+    hitSurface: boolean;
+    remainingFactor: number;
+  } | null>(null);
   const labelFrame = useRef(0);
   const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
   const lastHoverTs = useRef(0);
@@ -223,8 +236,123 @@ function RealAnatomyScene({
       pos: rec.centroid.clone().add(new THREE.Vector3(dist * 0.34, dist * 0.14, dist)),
       target: rec.centroid.clone(),
     };
+    cursorZoomRef.current = null;
     invalidate();
   }, [focusRequestOrganId, allRecords, selectOrgan, deepDiveOpen, invalidate]);
+
+  // Initialize OrbitControls target ONCE on mount (never via dynamic React prop, which
+  // previously snapped the camera target back to the pelvis on every re-render!)
+  useEffect(() => {
+    const ctrl = controlsRef.current;
+    if (!ctrl || initializedTargetRef.current) return;
+    initializedTargetRef.current = true;
+    const initialCam = getPresetCamera(useAnatomyStore.getState().sex, "reset");
+    camera.position.set(...initialCam.pos);
+    ctrl.target.set(...initialCam.target);
+    ctrl.update();
+    invalidate();
+  }, [camera, invalidate]);
+
+  // Cursor-anchored wheel & trackpad zoom (BOTH zoom IN and zoom OUT lock onto exact 3D point under cursor!)
+  useEffect(() => {
+    const dom = gl.domElement;
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+
+    const onWheel = (event: WheelEvent) => {
+      const ctrl = controlsRef.current;
+      if (!ctrl) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+
+      const factor = wheelDeltaToZoomFactor(event.deltaY, event.deltaMode, event.ctrlKey);
+      if (Math.abs(factor - 1) < 1e-5) return;
+
+      // Cancel any running fly-to or Deep-Dive auto-spin so manual scroll wins instantly
+      activeGoal.current = null;
+      if (useAnatomyStore.getState().deepDiveOpen && useAnatomyStore.getState().deepDiveSpinning) {
+        useAnatomyStore.getState().setDeepDiveSpinning(false);
+      }
+
+      const rect = dom.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      ndc.set(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1
+      );
+
+      const targets = rootGroupRef.current ? [rootGroupRef.current] : [];
+      const anchorResult = computeCursorZoomAnchor(ndc, camera, targets, ctrl.target, raycaster);
+
+      const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const minDistance = 0.1;
+      const maxDistance = 5.4;
+
+      if (reducedMotion) {
+        applyCursorZoomStep(camera, ctrl.target, anchorResult.point, factor, {
+          minDistance,
+          maxDistance,
+          minSurfaceDistance: 0.055,
+          hitSurface: anchorResult.hitMesh,
+          targetBounds: DEFAULT_PAN_BOUNDS,
+        });
+        ctrl.update();
+        cursorZoomRef.current = null;
+      } else {
+        const prev = cursorZoomRef.current;
+        if (prev && prev.anchor.distanceTo(anchorResult.point) < 0.03) {
+          // Same bone/point under cursor — accumulate smoothly in log space
+          prev.remainingFactor = Math.max(0.18, Math.min(4.5, prev.remainingFactor * factor));
+          prev.hitSurface = prev.hitSurface || anchorResult.hitMesh;
+        } else {
+          // User moved cursor onto a different region (e.g. from pelvis to skull) — lock onto new point immediately
+          cursorZoomRef.current = {
+            anchor: anchorResult.point,
+            hitSurface: anchorResult.hitMesh,
+            remainingFactor: factor,
+          };
+        }
+      }
+      invalidate();
+    };
+
+    const onPointerDownDom = () => {
+      cursorZoomRef.current = null;
+    };
+
+    const onDoubleClickDom = (event: MouseEvent) => {
+      if (event.button !== 0) return;
+      const state = useAnatomyStore.getState();
+      if (state.deepDiveOpen || state.quizAwaitingPin || state.peelMode) return;
+      const rect = dom.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      ndc.set(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      const targets = rootGroupRef.current ? [rootGroupRef.current] : [];
+      const check = computeCursorZoomAnchor(ndc, camera, targets, controlsRef.current?.target ?? new THREE.Vector3(), raycaster);
+      if (!check.hitMesh) {
+        // Double-clicking empty canvas background smoothly re-frames full body (industry-standard convention)
+        const cam = getPresetCamera(state.sex, "reset");
+        cursorZoomRef.current = null;
+        activeGoal.current = {
+          pos: new THREE.Vector3(...cam.pos),
+          target: new THREE.Vector3(...cam.target),
+        };
+        invalidate();
+      }
+    };
+
+    dom.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    dom.addEventListener("pointerdown", onPointerDownDom, { passive: true });
+    dom.addEventListener("dblclick", onDoubleClickDom);
+    return () => {
+      dom.removeEventListener("wheel", onWheel, { capture: true });
+      dom.removeEventListener("pointerdown", onPointerDownDom);
+      dom.removeEventListener("dblclick", onDoubleClickDom);
+    };
+  }, [gl, camera, invalidate]);
 
   // Camera View Offset: Right-Half Floating Stage in Deep Dive OR Mobile Bottom Sheet Offset
   useEffect(() => {
@@ -407,6 +535,7 @@ function RealAnatomyScene({
   useEffect(() => {
     if (!cameraGoal || cameraGoal.nonce === lastGoalNonce.current) return;
     lastGoalNonce.current = cameraGoal.nonce;
+    cursorZoomRef.current = null;
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     if (reduced && controlsRef.current) {
       camera.position.set(...cameraGoal.position);
@@ -422,20 +551,47 @@ function RealAnatomyScene({
     invalidate();
   }, [cameraGoal, camera, invalidate]);
 
-  // WCAG 2.5.7 non-drag step controls
+  // Smooth WCAG 2.5.7 non-drag step controls (orbit, pitch, pan, zoom)
   useEffect(() => {
     if (!cameraStepQueue || cameraStepQueue.nonce === lastStepNonce.current || !controlsRef.current) return;
     lastStepNonce.current = cameraStepQueue.nonce;
+    cursorZoomRef.current = null;
     const ctrl = controlsRef.current;
-    const offset = camera.position.clone().sub(ctrl.target);
+    const baseTarget = activeGoal.current?.target.clone() ?? ctrl.target.clone();
+    const basePos = activeGoal.current?.pos.clone() ?? camera.position.clone();
+    const offset = basePos.clone().sub(baseTarget);
+
     if (cameraStepQueue.kind === "rotate") {
       offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), cameraStepQueue.delta);
+      basePos.copy(baseTarget).add(offset);
+    } else if (cameraStepQueue.kind === "pitch") {
+      const spherical = new THREE.Spherical().setFromVector3(offset);
+      spherical.phi = Math.max(0.06, Math.min(Math.PI * 0.95, spherical.phi + cameraStepQueue.delta));
+      offset.setFromSpherical(spherical);
+      basePos.copy(baseTarget).add(offset);
+    } else if (cameraStepQueue.kind === "panX" || cameraStepQueue.kind === "panY") {
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0).normalize();
+      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1).normalize();
+      const panDist = Math.max(0.05, offset.length() * 0.18) * Math.sign(cameraStepQueue.delta);
+      const shift = (cameraStepQueue.kind === "panX" ? right : up).multiplyScalar(panDist);
+      baseTarget.add(shift);
+      const clampDelta = clampOrbitTarget(baseTarget, DEFAULT_PAN_BOUNDS);
+      basePos.add(shift).add(clampDelta);
     } else {
-      const len = Math.max(0.24, Math.min(5.2, offset.length() * (1 + cameraStepQueue.delta)));
+      const len = Math.max(0.1, Math.min(5.4, offset.length() * (1 + cameraStepQueue.delta)));
       offset.setLength(len);
+      basePos.copy(baseTarget).add(offset);
     }
-    camera.position.copy(ctrl.target).add(offset);
-    ctrl.update();
+
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+      camera.position.copy(basePos);
+      ctrl.target.copy(baseTarget);
+      ctrl.update();
+      activeGoal.current = null;
+    } else {
+      activeGoal.current = { pos: basePos, target: baseTarget };
+    }
     invalidate();
   }, [cameraStepQueue, camera, invalidate]);
 
@@ -444,10 +600,33 @@ function RealAnatomyScene({
     if (deepDiveOpen && deepDiveSpinning) invalidate();
   }, [deepDiveOpen, deepDiveSpinning, invalidate]);
 
-  // On-demand frame loop: wakes GPU ONLY during camera ease or active Deep-Dive float spin
+  // On-demand frame loop: wakes GPU ONLY during camera ease, cursor zoom ease, or Deep-Dive float spin
   useFrame((_, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
     let needsNextFrame = false;
+
+    if (cursorZoomRef.current && controlsRef.current) {
+      const cz = cursorZoomRef.current;
+      const logRem = Math.log(cz.remainingFactor);
+      const alpha = 1 - Math.exp(-16 * dt);
+      const stepLog = logRem * alpha;
+      const stepFactor = Math.exp(stepLog);
+      const applied = applyCursorZoomStep(camera, controlsRef.current.target, cz.anchor, stepFactor, {
+        minDistance: 0.1,
+        maxDistance: 5.4,
+        minSurfaceDistance: 0.055,
+        hitSurface: cz.hitSurface,
+        targetBounds: DEFAULT_PAN_BOUNDS,
+      });
+      controlsRef.current.update();
+      const leftLog = logRem - stepLog;
+      if (Math.abs(applied - 1) < 1e-4 || Math.abs(leftLog) < 0.0012) {
+        cursorZoomRef.current = null;
+      } else {
+        cz.remainingFactor = Math.exp(leftLog);
+        needsNextFrame = true;
+      }
+    }
 
     if (activeGoal.current && controlsRef.current) {
       const t = 1 - Math.exp(-8 * dt);
@@ -562,6 +741,7 @@ function RealAnatomyScene({
 
   const handleClick = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
+    if (e.button !== 0) return;
     if (pointerDownPos.current) {
       if (Math.hypot(e.clientX - pointerDownPos.current.x, e.clientY - pointerDownPos.current.y) > 6) return;
     }
@@ -623,10 +803,20 @@ function RealAnatomyScene({
 
   const handleOrbitStart = () => {
     activeGoal.current = null;
+    cursorZoomRef.current = null;
     if (deepDiveOpen && deepDiveSpinning) setDeepDiveSpinning(false);
     if (dragTimerRef.current) window.clearTimeout(dragTimerRef.current);
     onInteractingChange(true);
     setHovered(null, null, null);
+  };
+
+  const handleOrbitChange = () => {
+    const ctrl = controlsRef.current;
+    if (ctrl) {
+      const delta = clampOrbitTarget(ctrl.target, DEFAULT_PAN_BOUNDS);
+      if (delta.lengthSq() > 0) camera.position.add(delta);
+    }
+    invalidate();
   };
 
   const handleOrbitEnd = () => {
@@ -637,7 +827,21 @@ function RealAnatomyScene({
     }, 180);
   };
 
-  const defaultCam = getPresetCamera(sex, "reset");
+  const handleGizmoDirection = useCallback(
+    (dir: [number, number, number]) => {
+      const ctrl = controlsRef.current;
+      if (!ctrl) return;
+      cursorZoomRef.current = null;
+      // Rotate smoothly around the user's CURRENT target (skull, ribs, heart, etc.) at current zoom distance!
+      const curTarget = ctrl.target.clone();
+      const radius = Math.max(0.18, Math.min(5.2, camera.position.distanceTo(curTarget)));
+      const nextPos = curTarget.clone().add(new THREE.Vector3(...dir).normalize().multiplyScalar(radius));
+      activeGoal.current = { pos: nextPos, target: curTarget };
+      invalidate();
+    },
+    [camera, invalidate]
+  );
+
   const shadowKey = `${sex}_${Object.entries(visibleSystems).filter(([, v]) => v).map(([k]) => k).join(",")}_${loadedMap.size}_${deepDiveOpen}`;
 
   return (
@@ -682,17 +886,21 @@ function RealAnatomyScene({
         ref={controlsRef}
         makeDefault
         enableDamping
-        dampingFactor={0.09}
-        target={defaultCam.target}
-        minDistance={0.18}
-        maxDistance={5.2}
-        maxPolarAngle={Math.PI * 0.94}
+        dampingFactor={0.085}
+        screenSpacePanning={true}
+        zoomToCursor={true}
+        rotateSpeed={0.75}
+        panSpeed={0.9}
+        minDistance={0.1}
+        maxDistance={5.4}
+        minPolarAngle={0.05}
+        maxPolarAngle={Math.PI * 0.96}
         onStart={handleOrbitStart}
-        onChange={() => invalidate()}
+        onChange={handleOrbitChange}
         onEnd={handleOrbitEnd}
       />
 
-      {!deepDiveOpen && <OrientationGizmo isMobile={isMobile} />}
+      {!deepDiveOpen && <OrientationGizmo isMobile={isMobile} onSelectDirection={handleGizmoDirection} />}
       <PostProcessingEffects selectedMeshes={selectedMeshes} isMobile={isMobile} isInteracting={isInteracting} />
     </>
   );
@@ -730,7 +938,7 @@ export function AnatomyViewport({ onPinClick, isMobile }: ViewportProps) {
         frameloop="demand"
         shadows
         dpr={isInteracting ? 1 : isMobile ? [1, 1.5] : [1, 2]}
-        camera={{ position: [0.46, 0.94, 3.16], fov: 35, near: 0.02, far: 25 }}
+        camera={{ position: [0.46, 0.94, 3.16], fov: 35, near: 0.01, far: 25 }}
         gl={{ antialias: true, powerPreference: "high-performance", toneMapping: THREE.ACESFilmicToneMapping }}
         style={{ touchAction: "none" }}
         aria-hidden="true"

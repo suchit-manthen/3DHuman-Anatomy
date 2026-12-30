@@ -67,7 +67,7 @@ export interface AnatomyState extends AnatomySnapshot {
   quizWrongId: string | null;
   quizAwaitingPin: boolean;
   cameraGoal: CameraGoal | null;
-  cameraStepQueue: { kind: "rotate" | "zoom"; delta: number; nonce: number } | null;
+  cameraStepQueue: { kind: "rotate" | "pitch" | "zoom" | "panX" | "panY"; delta: number; nonce: number } | null;
   undoStack: AnatomySnapshot[];
   redoStack: AnatomySnapshot[];
   announcement: string;
@@ -117,7 +117,7 @@ export interface AnatomyState extends AnatomySnapshot {
   flyTo: (position: [number, number, number], target: [number, number, number]) => void;
   setPresetView: (preset: ViewPreset) => void;
   focusRegion: (slug: RegionSlug, pos: [number, number, number], target: [number, number, number]) => void;
-  stepCamera: (kind: "rotate" | "zoom", delta: number) => void;
+  stepCamera: (kind: "rotate" | "pitch" | "zoom" | "panX" | "panY", delta: number) => void;
   undo: () => void;
   redo: () => void;
   resetScene: () => void;
