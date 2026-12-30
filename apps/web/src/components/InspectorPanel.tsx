@@ -16,10 +16,14 @@ import {
 } from "lucide-react";
 import { getAnatomicalSize } from "../data/anatomicalSizes";
 import { CONCEPT_MAP } from "../data/concepts";
+import { getMuscleAttachment } from "../data/muscleAttachments";
+import { getMuscleInnervation, isLikelyMuscleStructure } from "../data/muscleInnervation";
 import { MICRO_INSETS, SYSTEM_MAP } from "../data/systems";
 import { useAnatomyStore } from "../store/useAnatomyStore";
 import { addConceptToDeck } from "../utils/fsrs";
 import { reportAnatomicalErrorApi } from "../api/client";
+import { MuscleAttachmentsSection } from "./MuscleAttachmentsSection";
+import { MuscleInnervationCard } from "./MuscleInnervationCard";
 
 interface Props {
   onAddedToFsrs: () => void;
@@ -59,6 +63,9 @@ export function InspectorPanel({ onAddedToFsrs }: Props) {
 
   const sys = SYSTEM_MAP[selectedInfo.system];
   const size = getAnatomicalSize(selectedInfo, sex);
+  const muscleAttachment = getMuscleAttachment(selectedInfo);
+  const muscleInnervation = getMuscleInnervation(selectedInfo);
+  const showInnervationCard = Boolean(muscleInnervation) || isLikelyMuscleStructure(selectedInfo);
 
   const handleReport = async () => {
     if (!reportText.trim()) return;
@@ -71,13 +78,18 @@ export function InspectorPanel({ onAddedToFsrs }: Props) {
 
   const jumpToRelated = (targetSlug: string) => {
     if (!manifest) return;
+    const base = targetSlug.replace(/-/g, "_");
     const clean = targetSlug.replace(/-/g, " ");
-    const hit = manifest.organs.find(
-      (o) =>
-        o.organ_id === targetSlug.replace(/-/g, "_") ||
-        o.name_en.toLowerCase().startsWith(clean) ||
-        o.name_en.toLowerCase().includes(clean)
-    );
+    const sideSuffix = selectedInfo.laterality === "left" ? "_l" : selectedInfo.laterality === "right" ? "_r" : "";
+    const exactSameSide = sideSuffix ? manifest.organs.find((o) => o.organ_id === `${base}${sideSuffix}`) : undefined;
+    const hit =
+      exactSameSide ??
+      manifest.organs.find(
+        (o) =>
+          o.organ_id === base ||
+          o.name_en.toLowerCase().startsWith(clean) ||
+          o.name_en.toLowerCase().includes(clean)
+      );
     if (hit) requestFocusOrgan(hit.organ_id, hit.system);
   };
 
@@ -289,6 +301,14 @@ export function InspectorPanel({ onAddedToFsrs }: Props) {
               </p>
             </section>
 
+            {showInnervationCard && (
+              <MuscleInnervationCard
+                innervation={muscleInnervation}
+                laterality={selectedInfo.laterality}
+                manifest={manifest}
+              />
+            )}
+
             {selectedInfo.microInset && (
               <button
                 type="button"
@@ -323,39 +343,57 @@ export function InspectorPanel({ onAddedToFsrs }: Props) {
         )}
 
         {tab === "relations" && (
-          <div className="space-y-1.5">
-            {selectedInfo.relations.length === 0 ? (
-              <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                Use <strong>Ghost (X)</strong> or <strong>Cross-Section</strong> to inspect spatial neighbors directly in 3D.
-              </p>
-            ) : (
-              selectedInfo.relations.map((rel, i) => {
-                const target = CONCEPT_MAP[rel.targetSlug];
-                if (!target) return null;
-                return (
-                  <button
-                    key={`${rel.targetSlug}-${rel.type}-${i}`}
-                    type="button"
-                    onClick={() => jumpToRelated(target.slug)}
-                    className="flex w-full items-center justify-between gap-2 rounded border px-3 py-2 text-left text-xs hover:opacity-90"
-                    style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)" }}
-                  >
-                    <div className="flex items-center gap-2">
-                      <Link2 className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
-                      <div>
-                        <div className="font-medium" style={{ color: "var(--text-primary)" }}>
-                          {target.canonicalName}
-                        </div>
-                        <div className="text-[11px] capitalize" style={{ color: "var(--text-muted)" }}>
-                          {rel.type.replace(/_/g, " ")}
-                          {rel.label ? ` · ${rel.label}` : ""}
+          <div className="space-y-4">
+            {muscleAttachment && (
+              <MuscleAttachmentsSection
+                attachment={muscleAttachment}
+                laterality={selectedInfo.laterality}
+                manifest={manifest}
+              />
+            )}
+
+            {selectedInfo.relations.length > 0 ? (
+              <div className="space-y-1.5">
+                {muscleAttachment && (
+                  <h3 className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                    Connected Structures
+                  </h3>
+                )}
+                {selectedInfo.relations.map((rel, i) => {
+                  const target = CONCEPT_MAP[rel.targetSlug];
+                  if (!target) return null;
+                  return (
+                    <button
+                      key={`${rel.targetSlug}-${rel.type}-${i}`}
+                      type="button"
+                      onClick={() => jumpToRelated(target.slug)}
+                      className="touch-target-y flex w-full items-center justify-between gap-2 rounded border px-3 py-2 text-left text-xs hover:opacity-90"
+                      style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)" }}
+                    >
+                      <div className="flex items-center gap-2">
+                        <Link2 className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
+                        <div>
+                          <div className="font-medium" style={{ color: "var(--text-primary)" }}>
+                            {target.canonicalName}
+                          </div>
+                          <div className="text-[11px] capitalize" style={{ color: "var(--text-muted)" }}>
+                            {rel.type.replace(/_/g, " ")}
+                            {rel.label ? ` · ${rel.label}` : ""}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </button>
-                );
-              })
-            )}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : !muscleAttachment ? (
+              <p className="text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                {selectedInfo.system === "muscular"
+                  ? "Exact origin and insertion landmarks are not yet curated for this connective tissue or sub-structure. "
+                  : ""}
+                Use <strong>Ghost (X)</strong> or <strong>Cross-Section</strong> to inspect spatial neighbors directly in 3D.
+              </p>
+            ) : null}
           </div>
         )}
       </div>

@@ -12,10 +12,13 @@ import {
 } from "lucide-react";
 import { getAnatomicalSize } from "../data/anatomicalSizes";
 import { CONCEPT_MAP } from "../data/concepts";
+import { getMuscleAttachment } from "../data/muscleAttachments";
+import { getMuscleInnervation, isLikelyMuscleStructure, resolveNerveTarget } from "../data/muscleInnervation";
 import { MICRO_INSETS, SYSTEM_MAP } from "../data/systems";
 import { getTextbookBrief } from "../data/textbookFacts";
 import { useAnatomyStore } from "../store/useAnatomyStore";
 import { addConceptToDeck } from "../utils/fsrs";
+import { MuscleAttachmentsSection } from "./MuscleAttachmentsSection";
 
 interface Props {
   onAddedToFsrs: () => void;
@@ -52,16 +55,26 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
   const sys = SYSTEM_MAP[selectedInfo.system];
   const brief = getTextbookBrief(selectedInfo);
   const size = getAnatomicalSize(selectedInfo, sex);
+  const muscleAttachment = getMuscleAttachment(selectedInfo);
+  const muscleInnervation = getMuscleInnervation(selectedInfo);
+  const nerveTarget = muscleInnervation
+    ? resolveNerveTarget(muscleInnervation.nerveOrganId, manifest, selectedInfo.laterality)
+    : null;
 
   const jumpToRelated = (targetSlug: string) => {
     if (!manifest) return;
+    const base = targetSlug.replace(/-/g, "_");
     const clean = targetSlug.replace(/-/g, " ");
-    const hit = manifest.organs.find(
-      (o) =>
-        o.organ_id === targetSlug.replace(/-/g, "_") ||
-        o.name_en.toLowerCase().startsWith(clean) ||
-        o.name_en.toLowerCase().includes(clean)
-    );
+    const sideSuffix = selectedInfo.laterality === "left" ? "_l" : selectedInfo.laterality === "right" ? "_r" : "";
+    const exactSameSide = sideSuffix ? manifest.organs.find((o) => o.organ_id === `${base}${sideSuffix}`) : undefined;
+    const hit =
+      exactSameSide ??
+      manifest.organs.find(
+        (o) =>
+          o.organ_id === base ||
+          o.name_en.toLowerCase().startsWith(clean) ||
+          o.name_en.toLowerCase().includes(clean)
+      );
     if (hit) {
       requestFocusOrgan(hit.organ_id, hit.system);
       useAnatomyStore.setState({ isolatedKeys: [hit.organ_id], ghostOthers: false });
@@ -251,13 +264,65 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
             </div>
             <div className="grid grid-cols-[110px_1fr] gap-2 px-3 py-2.5">
               <span className="font-semibold" style={{ color: "var(--text-muted)" }}>Innervation</span>
-              <span style={{ color: "var(--text-primary)" }}>{brief.innervation}</span>
+              <span style={{ color: "var(--text-primary)" }}>
+                {muscleInnervation ? (
+                  <span className="block space-y-1">
+                    <span className="block font-semibold">
+                      {nerveTarget ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            requestFocusOrgan(nerveTarget.organ_id, nerveTarget.system);
+                            useAnatomyStore.setState({ isolatedKeys: [nerveTarget.organ_id], ghostOthers: false });
+                          }}
+                          title={`View ${nerveTarget.name_en} in 3D`}
+                          className="inline underline decoration-[1.5px] underline-offset-2 hover:opacity-80"
+                          style={{ color: "var(--accent)", textDecorationColor: "var(--accent)" }}
+                        >
+                          {muscleInnervation.nerve}
+                        </button>
+                      ) : (
+                        muscleInnervation.nerve
+                      )}
+                    </span>
+                    <span className="block text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                      <strong>Roots:</strong> {muscleInnervation.roots}
+                    </span>
+                    {muscleInnervation.details && (
+                      <span className="block text-[11px] leading-snug" style={{ color: "var(--text-secondary)" }}>
+                        {muscleInnervation.details}
+                      </span>
+                    )}
+                  </span>
+                ) : isLikelyMuscleStructure(selectedInfo) ? (
+                  <span style={{ color: "var(--text-muted)" }}>
+                    Verified innervation details are currently unavailable for this structure.
+                  </span>
+                ) : (
+                  brief.innervation
+                )}
+              </span>
             </div>
-            <div className="grid grid-cols-[110px_1fr] gap-2 px-3 py-2.5">
-              <span className="font-semibold" style={{ color: "var(--text-muted)" }}>Relations</span>
-              <span style={{ color: "var(--text-primary)" }}>{brief.attachmentsOrRelations}</span>
-            </div>
+            {!muscleAttachment && (
+              <div className="grid grid-cols-[110px_1fr] gap-2 px-3 py-2.5">
+                <span className="font-semibold" style={{ color: "var(--text-muted)" }}>Relations</span>
+                <span style={{ color: "var(--text-primary)" }}>{brief.attachmentsOrRelations}</span>
+              </div>
+            )}
           </section>
+
+          {muscleAttachment && (
+            <MuscleAttachmentsSection
+              attachment={muscleAttachment}
+              laterality={selectedInfo.laterality}
+              manifest={manifest}
+              compact
+              onFocusBone={(organId, system) => {
+                requestFocusOrgan(organId, system);
+                useAnatomyStore.setState({ isolatedKeys: [organId], ghostOthers: false });
+              }}
+            />
+          )}
 
           {/* Clinical Pearl */}
           <section

@@ -1,0 +1,133 @@
+import type { MuscleInnervationEntry } from "./muscleInnervation.types";
+
+const SRC = "Gray's Anatomy · Moore's Clinically Oriented Anatomy";
+const N = (nerve: string, roots: string, details?: string, nerveOrganId?: string): MuscleInnervationEntry => ({
+  nerve,
+  roots,
+  details,
+  nerveOrganId,
+  source: SRC,
+});
+
+export const LOWER_AND_TRUNK_INNERVATION: Record<string, MuscleInnervationEntry> = {
+  // === GLUTEAL & DEEP LATERAL ROTATORS ===
+  gluteus_maximus_muscle: N("Inferior gluteal nerve", "L5–S2", "Exits pelvis via greater sciatic foramen inferior to piriformis; sole major muscle supplied by inferior gluteal nerve."),
+  gluteus_medius_muscle: N("Superior gluteal nerve", "L4–S1", "Exits greater sciatic foramen superior to piriformis; injury causes Trendelenburg gait.", "superior_gluteal_nerve"),
+  gluteus_minimus_muscle: N("Superior gluteal nerve", "L4–S1", "Runs between gluteus medius and minimus alongside superior gluteal vessels.", "superior_gluteal_nerve"),
+  tensor_fasciae_latae: N("Superior gluteal nerve", "L4–S1", "Terminal anterior twig after supplying gluteus medius and minimus.", "superior_gluteal_nerve"),
+  piriformis_muscle: N("Nerve to piriformis (sacral plexus)", "S1–S2", "Direct branches from anterior rami of S1 and S2 within the pelvis."),
+  obturator_internus: N("Nerve to obturator internus", "L5–S2", "Branch of sacral plexus; also supplies superior gemellus."),
+  obturator_externus: N("Obturator nerve", "L3–L4", "Posterior branch of obturator nerve (lumbar plexus).", "obturator_nerve"),
+  superior_gemellus_muscle: N("Nerve to obturator internus", "L5–S2", "Shares innervation with obturator internus."),
+  inferior_gemellus_muscle: N("Nerve to quadratus femoris", "L4–S1", "Shares innervation with quadratus femoris (sacral plexus)."),
+  quadratus_femoris_muscle: N("Nerve to quadratus femoris", "L4–S1", "Branch of sacral plexus descending anterior to the sciatic nerve."),
+
+  // === ILIOPSOAS & ANTERIOR THIGH ===
+  psoas_major: N("Anterior rami of lumbar nerves", "L1–L3", "Direct muscular branches from the lumbar plexus embedded inside psoas major."),
+  iliacus_muscle: N("Femoral nerve", "L2–L3", "Branches arise directly inside the pelvis prior to passing beneath the inguinal ligament.", "femoral_nerve"),
+  iliopsoas_muscle: N("Anterior rami (L1–L3) & femoral nerve", "L1–L3", "Dual supply: psoas major via L1–L3 lumbar anterior rami; iliacus via femoral nerve (L2–L3).", "femoral_nerve"),
+  sartorius_muscle: N("Femoral nerve", "L2–L3", "Superficial anterior division muscular branch.", "femoral_nerve"),
+  rectus_femoris_muscle: N("Femoral nerve", "L2–L4", "Posterior division of femoral nerve (patellar tendon reflex evaluates L4).", "femoral_nerve"),
+  vastus_lateralis_muscle: N("Femoral nerve", "L2–L4", "Posterior division muscular branch.", "femoral_nerve"),
+  vastus_medialis_muscle: N("Femoral nerve", "L2–L4", "Posterior division; key terminal stabilizer of medial patellar tracking.", "femoral_nerve"),
+  vastus_intermedius_muscle: N("Femoral nerve", "L2–L4", "Posterior division; deep branch continues to articularis genus.", "femoral_nerve"),
+  articularis_genus_muscle: N("Femoral nerve", "L2–L4", "Small twig branching off nerve to vastus intermedius.", "femoral_nerve"),
+
+  // === MEDIAL THIGH (ADDUCTORS) ===
+  pectineus_muscle: N("Femoral nerve (often obturator contribution)", "L2–L3", "Usually femoral nerve (anterior division); ~10–20% receive an accessory obturator or obturator branch.", "femoral_nerve"),
+  adductor_longus: N("Obturator nerve", "L2–L4", "Anterior division of obturator nerve.", "obturator_nerve"),
+  adductor_brevis: N("Obturator nerve", "L2–L4", "Anterior division (occasionally posterior division); nerve bifurcates directly around adductor brevis.", "obturator_nerve"),
+  adductor_magnus: N("Obturator & sciatic (tibial) nerves", "L2–L4 & L4", "Dual innervation: adductor part via posterior branch of obturator nerve (L2–L4); hamstring part via tibial division of sciatic nerve (L4).", "obturator_nerve"),
+  adductor_minimus: N("Obturator nerve", "L2–L4", "Posterior division of obturator nerve (uppermost adductor magnus fibers).", "obturator_nerve"),
+  gracilis_muscle: N("Obturator nerve", "L2–L3", "Anterior division of obturator nerve.", "obturator_nerve"),
+
+  // === POSTERIOR THIGH (HAMSTRINGS) ===
+  biceps_femoris_muscle: N("Sciatic nerve (tibial & common fibular)", "L5–S2", "Dual supply: long head via tibial division; short head via common fibular (peroneal) division.", "sciatic_nerve"),
+  long_head_of_biceps_femoris: N("Tibial division of sciatic nerve", "L5–S2", "Medial aspect of the sciatic nerve trunk.", "sciatic_nerve"),
+  short_head_of_biceps_femoris: N("Common fibular division of sciatic nerve", "L5–S2", "Only posterior thigh muscle innervated by the common fibular division (reflects embryologic origin).", "common_fibular_nerve"),
+  semitendinosus_muscle: N("Tibial division of sciatic nerve", "L5–S2", "Arises from medial aspect of sciatic nerve trunk.", "sciatic_nerve"),
+  semimembranosus_muscle: N("Tibial division of sciatic nerve", "L5–S2", "Arises from medial aspect of sciatic nerve trunk.", "sciatic_nerve"),
+
+  // === LEG (ANTERIOR, LATERAL & POSTERIOR) ===
+  tibialis_anterior_muscle: N("Deep fibular (peroneal) nerve", "L4–L5", "Classic injury causes foot drop and steppage gait.", "deep_fibular_nerve"),
+  extensor_hallucis_longus: N("Deep fibular (peroneal) nerve", "L5–S1", "Primary nerve root test for L5 (great toe dorsiflexion against resistance).", "deep_fibular_nerve"),
+  extensor_digitorum_longus: N("Deep fibular (peroneal) nerve", "L5–S1", "Descends along anterior surface of interosseous membrane.", "deep_fibular_nerve"),
+  fibularis_tertius_muscle: N("Deep fibular (peroneal) nerve", "L5–S1", "Anterior compartment muscle (despite 'fibularis' name — not superficial fibular).", "deep_fibular_nerve"),
+  fibularis_longus_muscle: N("Superficial fibular (peroneal) nerve", "L5–S2", "Descends in lateral compartment of leg (primary foot evertor).", "superficial_fibular_nerve"),
+  fibularis_brevis_muscle: N("Superficial fibular (peroneal) nerve", "L5–S2", "Descends in lateral compartment deep to fibularis longus.", "superficial_fibular_nerve"),
+  medial_head_of_gastrocnemius: N("Tibial nerve", "S1–S2", "Branches arise within the popliteal fossa (Achilles reflex tests S1).", "tibial_nerve"),
+  lateral_head_of_gastrocnemius: N("Tibial nerve", "S1–S2", "Branches arise within the popliteal fossa.", "tibial_nerve"),
+  soleus_muscle: N("Tibial nerve", "S1–S2", "Enters deep surface of soleus under tendinous arch (major calf pump).", "tibial_nerve"),
+  plantaris_muscle: N("Tibial nerve", "S1–S2", "Small branch within the popliteal fossa.", "tibial_nerve"),
+  popliteus_muscle: N("Tibial nerve", "L4–S1", "Branch winds around inferior border to enter its anterior/deep surface.", "tibial_nerve"),
+  flexor_hallucis_longus: N("Tibial nerve", "S2–S3", "Deep posterior compartment branch.", "tibial_nerve"),
+  flexor_digitorum_longus: N("Tibial nerve", "S2–S3", "Deep posterior compartment branch.", "tibial_nerve"),
+  tibialis_posterior_muscle: N("Tibial nerve", "L4–L5", "Deep posterior compartment branch (key inverter of foot).", "tibial_nerve"),
+
+  // === INTRINSIC FOOT ===
+  extensor_digitorum_brevis: N("Deep fibular (peroneal) nerve", "S1–S2", "Lateral terminal branch crossing dorsum of foot.", "deep_fibular_nerve"),
+  extensor_hallucis_brevis: N("Deep fibular (peroneal) nerve", "S1–S2", "Lateral terminal branch of deep fibular nerve.", "deep_fibular_nerve"),
+  abductor_hallucis: N("Medial plantar nerve", "S2–S3", "Terminal branch of tibial nerve (analogous to median nerve in hand).", "tibial_nerve"),
+  flexor_digitorum_brevis: N("Medial plantar nerve", "S2–S3", "First plantar layer supply from medial plantar branch of tibial nerve.", "tibial_nerve"),
+  abductor_digiti_minimi_of_foot: N("Lateral plantar nerve", "S2–S3", "First branch (Baxter's nerve / inferior calcaneal nerve) off lateral plantar nerve.", "tibial_nerve"),
+  quadratus_plantae_muscle: N("Lateral plantar nerve", "S2–S3", "Terminal branch of tibial nerve (analogous to ulnar nerve in hand).", "tibial_nerve"),
+  lumbrical_muscles_of_foot: N("Medial (1st) & lateral (2nd–4th) plantar nerves", "S2–S3", "1st lumbrical by medial plantar nerve; 2nd–4th by deep branch of lateral plantar nerve.", "tibial_nerve"),
+  medial_head_of_flexor_hallucis_brevis: N("Medial plantar nerve", "S2–S3", "Both heads typically supplied by medial plantar nerve.", "tibial_nerve"),
+  lateral_head_of_flexor_hallucis_brevis: N("Medial plantar nerve", "S2–S3", "Occasionally receives fibers from lateral plantar nerve.", "tibial_nerve"),
+  oblique_head_of_adductor_hallucis: N("Deep branch of lateral plantar nerve", "S2–S3", "Terminal branch of tibial nerve.", "tibial_nerve"),
+  transverse_head_of_adductor_hallucis: N("Deep branch of lateral plantar nerve", "S2–S3", "Terminal branch of tibial nerve.", "tibial_nerve"),
+  flexor_digiti_minimi_of_foot: N("Superficial branch of lateral plantar nerve", "S2–S3", "Branch of tibial nerve.", "tibial_nerve"),
+  dorsal_interossei_muscles_of_foot: N("Lateral plantar nerve", "S2–S3", "Deep branch (superficial branch supplies 4th space dorsal/3rd plantar).", "tibial_nerve"),
+  plantar_interossei_muscles: N("Lateral plantar nerve", "S2–S3", "Deep/superficial branches of lateral plantar nerve (PAD: Plantar ADduct).", "tibial_nerve"),
+
+  // === ABDOMINAL WALL & THORAX ===
+  rectus_abdominis_muscle: N("Thoracoabdominal nerves", "T7–T11 (and subcostal T12)", "Terminal anterior rami of lower intercostal nerves piercing the rectus sheath.", "intercostal_nerves"),
+  external_abdominal_oblique_muscle: N("Thoracoabdominal & subcostal nerves", "T7–T12", "Inferior six thoracic nerves (T7–T11 intercostals + T12 subcostal).", "intercostal_nerves"),
+  internal_abdominal_oblique_muscle: N("Thoracoabdominal, subcostal, iliohypogastric & ilioinguinal", "T7–L1", "Lower thoracic nerves plus L1 branches (iliohypogastric and ilioinguinal).", "iliohypogastric_nerve"),
+  transversus_abdominis_muscle: N("Thoracoabdominal, subcostal, iliohypogastric & ilioinguinal", "T7–L1", "Deep abdominal corset innervated by T7–T12 and L1.", "iliohypogastric_nerve"),
+  pyramidalis_muscle: N("Subcostal nerve", "T12", "Anterior ramus of T12 (sometimes iliohypogastric L1 contribution)."),
+  quadratus_lumborum_muscle: N("Subcostal nerve & lumbar anterior rami", "T12–L4", "Direct branches from anterior rami of T12 and L1–L4 (variable L3/L4)."),
+  diaphragm: N("Phrenic nerve (sensory periphery: intercostals)", "C3–C5", "Motor exclusively via paired phrenic nerves ('C3, 4, 5 keeps the diaphragm alive'); peripheral proprioception/pain via lower 6 intercostals."),
+  external_intercostal_muscles: N("Intercostal nerves", "T1–T11", "Corresponding segmental anterior rami traveling in the costal groove.", "intercostal_nerves"),
+  internal_intercostal_muscles: N("Intercostal nerves", "T1–T11", "Segmental anterior rami running between internal and innermost intercostal layers.", "intercostal_nerves"),
+  innermost_intercostal_muscles: N("Intercostal nerves", "T1–T11", "Segmental anterior rami.", "intercostal_nerves"),
+  transversus_thoracis_muscle: N("Intercostal nerves", "T2–T6", "Segmental anterior rami of thoracic spinal nerves.", "intercostal_nerves"),
+
+  // === BACK, ERECTOR SPINAE, SUBOCCIPITAL & DEEP INTERSEGMENTAL ===
+  serratus_posterior_superior_muscle: N("Intercostal nerves", "T2–T5", "Anterior rami of upper thoracic spinal nerves (2nd–5th).", "intercostal_nerves"),
+  serratus_posterior_inferior_muscle: N("Intercostal & subcostal nerves", "T9–T12", "Anterior rami of lower thoracic spinal nerves (9th–11th intercostal + T12 subcostal).", "intercostal_nerves"),
+  splenius_capitis_muscle: N("Posterior rami of spinal nerves", "C3–C5 (middle cervical)", "Lateral branches of middle cervical posterior rami."),
+  splenius_colli_muscle: N("Posterior rami of spinal nerves", "C5–C8 (lower cervical)", "Lateral branches of lower cervical posterior rami."),
+  iliocostalis_lumborum_muscle: N("Posterior rami of spinal nerves", "T1–L5 (segmental)", "Lateral branches of posterior rami of thoracic and lumbar spinal nerves."),
+  iliocostalis_thoracis_muscle: N("Posterior rami of spinal nerves", "T1–T12 (segmental)", "Lateral branches of thoracic posterior rami."),
+  iliocostalis_colli_muscle: N("Posterior rami of spinal nerves", "C4–C8 (segmental)", "Lateral branches of lower cervical posterior rami."),
+  longissimus_thoracis_muscle: N("Posterior rami of spinal nerves", "T1–L5 (segmental)", "Lateral/intermediate branches of thoracic and lumbar posterior rami."),
+  longissimus_colli_muscle: N("Posterior rami of spinal nerves", "C3–T5 (segmental)", "Posterior rami of lower cervical and upper thoracic nerves."),
+  longissimus_capitis_muscle: N("Posterior rami of spinal nerves", "C1–C8 (segmental)", "Lateral branches of cervical posterior rami."),
+  spinalis_thoracis_muscle: N("Posterior rami of spinal nerves", "T1–L2 (segmental)", "Medial branches of thoracic and upper lumbar posterior rami."),
+  spinalis_colli_muscle: N("Posterior rami of spinal nerves", "C2–C7 (segmental)", "Medial branches of cervical posterior rami."),
+  spinalis_capitis_muscle: N("Posterior rami of spinal nerves", "C1–T6 (segmental)", "Medial branches of cervical/upper thoracic posterior rami (often fused with semispinalis capitis)."),
+  semispinalis_thoracis_muscle: N("Posterior rami of spinal nerves", "T1–T12 (segmental)", "Medial branches of thoracic posterior rami."),
+  semispinalis_colli_muscle: N("Posterior rami of spinal nerves", "C1–C8 (segmental)", "Medial branches of cervical posterior rami."),
+  multifidus_lumborum_muscle: N("Posterior rami of spinal nerves", "L1–S3 (segmental)", "Medial branches of posterior rami; classic single-level segmental stabilizer."),
+  multifidus_thoracis_muscle: N("Posterior rami of spinal nerves", "T1–T12 (segmental)", "Medial branches of thoracic posterior rami."),
+  multifidus_colli_muscle: N("Posterior rami of spinal nerves", "C3–C7 (segmental)", "Medial branches of cervical posterior rami."),
+  rectus_posterior_major_capitis_muscle: N("Suboccipital nerve", "C1 (posterior ramus)", "Pure motor posterior ramus of C1 exiting above the posterior arch of atlas."),
+  rectus_posterior_minor_capitis_muscle: N("Suboccipital nerve", "C1 (posterior ramus)", "Pure motor posterior ramus of C1."),
+  obliquus_superior_capitis_muscle: N("Suboccipital nerve", "C1 (posterior ramus)", "Pure motor posterior ramus of C1 (forms superolateral border of suboccipital triangle)."),
+  obliquus_inferior_capitis_muscle: N("Suboccipital nerve", "C1 (posterior ramus)", "Pure motor posterior ramus of C1 (forms inferior border of suboccipital triangle)."),
+  interspinales_colli_muscles: N("Posterior rami of spinal nerves", "C2–C7 (segmental)", "Medial branches of cervical posterior rami."),
+  interspinales_thoracis_muscles: N("Posterior rami of spinal nerves", "T1–T12 (segmental)", "Medial branches of thoracic posterior rami."),
+  interspinales_lumborum_muscles: N("Posterior rami of spinal nerves", "L1–L5 (segmental)", "Medial branches of lumbar posterior rami."),
+  dorsal_parts_of_lateral_intertransversarii_lumborum_muscles: N("Posterior rami of lumbar nerves", "L1–L5 (segmental)", "True epaxial dorsal fibers supplied by posterior rami."),
+  ventral_parts_of_lateral_intertransversarii_lumborum_muscles: N("Anterior rami of lumbar nerves", "L1–L5 (segmental)", "Hypaxial ventral fibers supplied by anterior rami."),
+  levatores_breves_costarum: N("Posterior rami of spinal nerves", "C8–T11 (segmental)", "Lateral branches of corresponding posterior rami."),
+  levatores_longi_costarum: N("Posterior rami of spinal nerves", "T7–T10 (segmental)", "Lateral branches of lower thoracic posterior rami."),
+  rotatores: N("Posterior rami of spinal nerves", "T1–T12 (segmental)", "Medial branches of posterior rami (rich in muscle spindles for proprioception)."),
+
+  // === PELVIC FLOOR ===
+  coccygeus_muscle: N("Sacral spinal nerves", "S4–S5", "Direct branches from anterior rami of S4 and S5."),
+  iliococcygeus_muscle: N("Nerve to levator ani & pudendal nerve", "S3–S4", "Superior aspect by nerve to levator ani (S3–S4); minor inferior contribution via inferior anal/pudendal nerve.", "pudendal_nerve"),
+  pubococcygeus_muscle: N("Nerve to levator ani & pudendal nerve", "S3–S4", "Direct pelvic branch from S3–S4 (anterior rami) plus inferior perineal twigs.", "pudendal_nerve"),
+  pubo_analis_muscle: N("Nerve to levator ani", "S3–S4", "Medial component of pubococcygeus supplied by S3–S4 anterior rami.", "pudendal_nerve"),
+};
