@@ -73,7 +73,7 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
       {/* Left Structured Textbook Sheet (Mobile: Bottom Half Sheet) */}
       <aside
         aria-label={`Deep Dive study sheet for ${selectedInfo.displayName}`}
-        className="atlas-sheet-left-enter pointer-events-auto flex max-h-[54vh] w-full flex-col border-t md:h-full md:max-h-none md:w-[46%] md:max-w-[560px] md:border-r md:border-t-0"
+        className="atlas-sheet-left-enter pointer-events-auto flex max-h-[52dvh] w-full flex-col border-t md:h-full md:max-h-none md:w-[46%] md:max-w-[560px] md:border-r md:border-t-0"
         style={{
           background: "var(--surface-panel)",
           borderColor: "var(--border-strong)",
@@ -82,13 +82,13 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
       >
         {/* Top Action Strip */}
         <div
-          className="flex items-center justify-between gap-2 border-b px-4 py-3"
+          className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2.5 sm:px-4 sm:py-3"
           style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)" }}
         >
           <button
             type="button"
             onClick={exitDeepDive}
-            className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold hover:opacity-85"
+            className="touch-target-y inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold hover:opacity-85"
             style={{
               background: "var(--surface-elevated)",
               borderColor: "var(--border-strong)",
@@ -96,14 +96,15 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
             }}
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Full Body
+            <span className="hidden sm:inline">Back to Full Body</span>
+            <span className="sm:hidden">Back</span>
           </button>
 
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={toggleDeepDiveSpin}
-              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:opacity-85"
+              className="touch-target-y inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:opacity-85"
               style={{
                 borderColor: "var(--border-hairline)",
                 background: "var(--surface-panel)",
@@ -111,7 +112,8 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
               }}
             >
               {deepDiveSpinning ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              {deepDiveSpinning ? "Pause Rotation" : "Auto-Rotate"}
+              <span className="hidden sm:inline">{deepDiveSpinning ? "Pause Rotation" : "Auto-Rotate"}</span>
+              <span className="sm:hidden">{deepDiveSpinning ? "Pause" : "Spin"}</span>
             </button>
             <button
               type="button"
@@ -121,7 +123,7 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
                 onAddedToFsrs();
                 setTimeout(() => setFsrsSaved(false), 1800);
               }}
-              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium"
+              className="touch-target-y inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium"
               style={{
                 borderColor: fsrsSaved ? "var(--accent)" : "var(--border-hairline)",
                 background: fsrsSaved ? "var(--accent-tint)" : "var(--surface-panel)",
@@ -321,11 +323,17 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
 
         {/* Footer Provenance */}
         <div
-          className="flex items-center justify-between border-t px-4 py-2 text-[11px]"
-          style={{ borderColor: "var(--border-hairline)", color: "var(--text-muted)" }}
+          className="flex flex-col gap-0.5 border-t px-4 py-2 text-[11px] sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+          style={{
+            borderColor: "var(--border-hairline)",
+            color: "var(--text-muted)",
+            paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))",
+          }}
         >
-          <span className="truncate">{brief.referenceSource}</span>
-          <span className="shrink-0 font-mono">{selectedInfo.sourceCredit.split("(")[0].trim()} · {selectedInfo.license}</span>
+          <span className="min-w-0 truncate">{brief.referenceSource}</span>
+          <span className="min-w-0 shrink-0 truncate font-mono sm:max-w-[46%] sm:text-right">
+            {selectedInfo.sourceCredit.split("(")[0].trim()} · {selectedInfo.license}
+          </span>
         </div>
       </aside>
 

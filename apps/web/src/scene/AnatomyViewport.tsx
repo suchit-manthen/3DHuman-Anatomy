@@ -244,8 +244,14 @@ function RealAnatomyScene({
     }
     const sz = new THREE.Vector3();
     rec.bbox.getSize(sz);
-    const radiusFactor = deepDiveOpen ? 1.85 : 2.15;
-    const dist = Math.max(0.24, Math.min(1.55, sz.length() * radiusFactor));
+    const radiusFactor = deepDiveOpen ? (isMobile ? 2.6 : 1.85) : 2.15;
+    const vFov = camera instanceof THREE.PerspectiveCamera ? THREE.MathUtils.degToRad(camera.fov) : THREE.MathUtils.degToRad(35);
+    // On mobile Deep Dive, the bottom study sheet covers ~52% height, so fit tall vertical bones (like femur) inside the upper 45% window
+    const verticalFit = deepDiveOpen && isMobile ? (sz.y / (2 * Math.tan(vFov / 2))) * 2.85 : 0;
+    const dist = Math.max(
+      0.26,
+      Math.min(deepDiveOpen && isMobile ? 3.2 : 1.85, Math.max(sz.length() * radiusFactor, verticalFit))
+    );
     activeGoal.current = {
       pos: rec.centroid.clone().add(new THREE.Vector3(dist * 0.34, dist * 0.14, dist)),
       target: rec.centroid.clone(),
@@ -421,7 +427,7 @@ function RealAnatomyScene({
     if (camera instanceof THREE.PerspectiveCamera) {
       if (deepDiveOpen) {
         if (isMobile) {
-          camera.setViewOffset(size.width, size.height, 0, size.height * 0.22, size.width, size.height);
+          camera.setViewOffset(size.width, size.height, 0, size.height * 0.26, size.width, size.height);
         } else {
           camera.setViewOffset(size.width, size.height, -size.width * 0.23, 0, size.width, size.height);
         }
@@ -1010,7 +1016,7 @@ export function AnatomyViewport({ onPinClick, isMobile }: ViewportProps) {
         frameloop="demand"
         shadows
         dpr={isInteracting ? 1 : isMobile ? [1, 1.5] : [1, 2]}
-        camera={{ position: [0.46, 0.94, 3.16], fov: 35, near: 0.01, far: 25 }}
+        camera={{ position: [0.46, 0.84, 3.74], fov: 35, near: 0.01, far: 25 }}
         gl={{ antialias: true, powerPreference: "high-performance", toneMapping: THREE.ACESFilmicToneMapping }}
         style={{ touchAction: "none" }}
         aria-hidden="true"

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Compass, Eye, EyeOff, Focus, Loader2, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Compass, Eye, EyeOff, Focus, Loader2, Scale, Search } from "lucide-react";
 import { ANATOMY_SYSTEMS, BODY_REGIONS, STUDY_TOURS } from "../data/systems";
 import type { ManifestOrgan, SystemSlug } from "../data/types";
 import { useAnatomyStore } from "../store/useAnatomyStore";
@@ -63,7 +63,7 @@ export function SystemsPanel() {
             key={t}
             type="button"
             onClick={() => setTab(t)}
-            className="border-b-2 py-2.5 capitalize"
+            className="touch-target-y border-b-2 py-2.5 capitalize"
             style={{
               borderColor: tab === t ? "var(--accent)" : "transparent",
               color: tab === t ? "var(--text-primary)" : "var(--text-muted)",
@@ -129,11 +129,11 @@ export function SystemsPanel() {
                     background: vis ? "var(--surface-subtle)" : "transparent",
                   }}
                 >
-                  <div className="flex items-center gap-1.5 px-2 py-1.5">
+                  <div className="flex items-center gap-1 px-1.5 py-1.5">
                     <button
                       type="button"
                       onClick={() => setExpandedSys(isOpen ? null : sys.slug)}
-                      className="flex h-6 w-5 shrink-0 items-center justify-center rounded hover:opacity-80"
+                      className="touch-target-sm flex h-6 w-5 shrink-0 items-center justify-center rounded hover:opacity-80"
                       style={{ color: "var(--text-muted)" }}
                       aria-label={`${isOpen ? "Collapse" : "Expand"} ${sys.name}`}
                     >
@@ -143,7 +143,7 @@ export function SystemsPanel() {
                     <button
                       type="button"
                       onClick={() => toggleSystem(sys.slug)}
-                      className="min-w-0 flex-1 truncate text-left text-[13px] font-medium"
+                      className="touch-target-y min-w-0 flex-1 truncate text-left text-[12.5px] font-medium"
                       style={{ color: vis ? "var(--text-primary)" : "var(--text-muted)" }}
                     >
                       {sys.shortName}
@@ -160,7 +160,7 @@ export function SystemsPanel() {
                       onClick={() => soloSystem(sys.slug)}
                       title={`Solo ${sys.name}`}
                       aria-label={`Solo ${sys.name}`}
-                      className="flex h-6 w-6 items-center justify-center rounded hover:opacity-80"
+                      className="touch-target-sm flex h-6 w-5 shrink-0 items-center justify-center rounded hover:opacity-80"
                       style={{ color: "var(--text-muted)" }}
                     >
                       <Focus className="h-3.5 w-3.5" />
@@ -169,7 +169,7 @@ export function SystemsPanel() {
                       type="button"
                       onClick={() => toggleSystem(sys.slug)}
                       aria-label={`${vis ? "Hide" : "Show"} ${sys.name}`}
-                      className="flex h-6 w-6 items-center justify-center rounded"
+                      className="touch-target-sm flex h-6 w-5 shrink-0 items-center justify-center rounded"
                       style={{ color: vis ? "var(--accent)" : "var(--text-muted)" }}
                     >
                       {vis ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
@@ -327,6 +327,19 @@ export function SystemsPanel() {
             ))}
           </div>
         )}
+      </div>
+
+      {/* Mobile-only entry point for Licenses & Attribution */}
+      <div className="shrink-0 border-t px-2.5 py-2 sm:hidden" style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)" }}>
+        <button
+          type="button"
+          onClick={() => setMode("licenses")}
+          className="touch-target-y flex w-full items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium"
+          style={{ borderColor: "var(--border-strong)", background: "var(--surface-panel)", color: "var(--text-secondary)" }}
+        >
+          <Scale className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+          Licenses &amp; Attribution
+        </button>
       </div>
     </div>
   );

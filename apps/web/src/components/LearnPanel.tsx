@@ -3,6 +3,7 @@ import { CheckCircle2, RotateCcw, XCircle } from "lucide-react";
 import { CONCEPT_MAP, QUIZ_BANK } from "../data/concepts";
 import type { QuizQuestionItem } from "../data/types";
 import { useAnatomyStore } from "../store/useAnatomyStore";
+import { triggerHaptic } from "../utils/haptics";
 import {
   addConceptToDeck,
   getDueConcepts,
@@ -70,9 +71,11 @@ export function LearnPanel({ pinAttempt, deckVersion, onDeckChange }: Props) {
 
     setAnswered({ correct: ok, picked: pinAttempt.organId });
     if (ok) {
+      triggerHaptic("success");
       setScore((s) => s + 1);
       setQuizState({ quizAwaitingPin: false, quizCorrectIds: [pinAttempt.organId], quizWrongId: null });
     } else {
+      triggerHaptic("error");
       setMissed((m) => (m.includes(currentQ.targetConceptSlug) ? m : [...m, currentQ.targetConceptSlug]));
       setQuizState({
         quizAwaitingPin: false,
@@ -88,9 +91,11 @@ export function LearnPanel({ pinAttempt, deckVersion, onDeckChange }: Props) {
     const ok = optId === currentQ.correctKey;
     setAnswered({ correct: ok, picked: optId });
     if (ok) {
+      triggerHaptic("success");
       setScore((s) => s + 1);
       setQuizState({ quizCorrectIds: currentQ.targetOrganIds, quizWrongId: null });
     } else {
+      triggerHaptic("error");
       setMissed((m) => (m.includes(currentQ.targetConceptSlug) ? m : [...m, currentQ.targetConceptSlug]));
       setQuizState({ quizWrongId: currentQ.targetOrganIds[0] ?? null });
     }
@@ -116,7 +121,7 @@ export function LearnPanel({ pinAttempt, deckVersion, onDeckChange }: Props) {
         <button
           type="button"
           onClick={() => setSubTab("quiz")}
-          className="border-b-2 py-2.5"
+          className="touch-target-y border-b-2 py-2.5"
           style={{ borderColor: subTab === "quiz" ? "var(--accent)" : "transparent", color: subTab === "quiz" ? "var(--text-primary)" : "var(--text-muted)" }}
         >
           Quiz Lab
@@ -127,7 +132,7 @@ export function LearnPanel({ pinAttempt, deckVersion, onDeckChange }: Props) {
             setSubTab("fsrs");
             setQuizState({ quizHighlightIds: [], quizCorrectIds: [], quizWrongId: null, quizAwaitingPin: false });
           }}
-          className="border-b-2 py-2.5 tabular-nums"
+          className="touch-target-y border-b-2 py-2.5 tabular-nums"
           style={{ borderColor: subTab === "fsrs" ? "var(--accent)" : "transparent", color: subTab === "fsrs" ? "var(--text-primary)" : "var(--text-muted)" }}
         >
           FSRS Queue ({dueSlugs.length})
@@ -150,7 +155,7 @@ export function LearnPanel({ pinAttempt, deckVersion, onDeckChange }: Props) {
                   key={d}
                   type="button"
                   onClick={() => restartQuiz(d)}
-                  className="rounded border px-2 py-1 text-[11px] font-medium"
+                  className="touch-target-y rounded border px-2.5 py-1 text-[11px] font-medium"
                   style={{
                     borderColor: difficulty === d ? "var(--accent)" : "var(--border-hairline)",
                     background: difficulty === d ? "var(--accent-tint)" : "transparent",
@@ -239,7 +244,7 @@ export function LearnPanel({ pinAttempt, deckVersion, onDeckChange }: Props) {
                           type="button"
                           disabled={Boolean(answered)}
                           onClick={() => answerOption(opt.id)}
-                          className="w-full rounded-md border px-3 py-2 text-left text-xs font-medium transition-colors disabled:cursor-default"
+                          className="touch-target-y w-full rounded-md border px-3 py-2 text-left text-xs font-medium transition-colors disabled:cursor-default"
                           style={{ borderColor: border, background: bg, color: "var(--text-primary)" }}
                         >
                           {opt.text}
@@ -350,12 +355,13 @@ export function LearnPanel({ pinAttempt, deckVersion, onDeckChange }: Props) {
                           key={rating}
                           type="button"
                           onClick={() => {
+                            triggerHaptic("light");
                             const updated = reviewConcept(dueKey, rating);
                             setDeck(updated);
                             onDeckChange();
                             setRevealedFsrs(false);
                           }}
-                          className="flex flex-col items-center rounded border py-2 text-[11px] font-semibold"
+                          className="touch-target-y flex flex-col items-center rounded border py-2 text-[11px] font-semibold"
                           style={{ borderColor: col, color: col }}
                         >
                           <span>{label}</span>

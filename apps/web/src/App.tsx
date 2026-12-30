@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
   GraduationCap,
@@ -38,6 +39,7 @@ import { SearchModal } from "./components/SearchModal";
 import { SystemsPanel } from "./components/SystemsPanel";
 import { ViewportBreadcrumbs } from "./components/ViewportBreadcrumbs";
 import { syncUrlWithState, useAnatomyStore, type ClipAxis } from "./store/useAnatomyStore";
+import { triggerHaptic } from "./utils/haptics";
 
 type ViewportClass = "mobile" | "tablet" | "desktop-compact" | "desktop-wide";
 
@@ -69,6 +71,10 @@ export function App() {
   const [pinAttempt, setPinAttempt] = useState<{ organId: string; nonce: number } | null>(null);
   const [deckVersion, setDeckVersion] = useState(0);
   const [shareToast, setShareToast] = useState(false);
+  const [sheetDragDelta, setSheetDragDelta] = useState(0);
+  const leftDrawerSwipeRef = useRef<{ x: number; y: number } | null>(null);
+  const rightDrawerSwipeRef = useRef<{ x: number; y: number } | null>(null);
+  const sheetDragRef = useRef<{ y: number; active: boolean; didSwipe: boolean } | null>(null);
 
   const sex = useAnatomyStore((s) => s.sex);
   const setSex = useAnatomyStore((s) => s.setSex);
@@ -240,8 +246,81 @@ export function App() {
     }
   };
 
-  const leftWidth = isCompactDesktop ? "w-[236px]" : "w-[268px]";
-  const rightWidth = isCompactDesktop ? "w-[292px]" : "w-[336px]";
+  const leftWidth = isCompactDesktop ? "w-[244px]" : "w-[268px]";
+  const rightWidth = isTablet ? "w-[320px]" : isCompactDesktop ? "w-[272px]" : "w-[336px]";
+
+  const handleDrawerPointerDown = (
+    side: "left" | "right",
+    e: ReactPointerEvent<HTMLElement>
+  ) => {
+    if (!isTablet || e.pointerType === "mouse") return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    const ref = side === "left" ? leftDrawerSwipeRef : rightDrawerSwipeRef;
+    ref.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handleDrawerPointerUp = (
+    side: "left" | "right",
+    e: ReactPointerEvent<HTMLElement>
+  ) => {
+    const ref = side === "left" ? leftDrawerSwipeRef : rightDrawerSwipeRef;
+    if (!isTablet || !ref.current || e.pointerType === "mouse") return;
+    const dx = e.clientX - ref.current.x;
+    const dy = e.clientY - ref.current.y;
+    ref.current = null;
+    if (Math.abs(dx) > 58 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (side === "left" && dx < -58) {
+        triggerHaptic("light");
+        setLeftPanelOpen(false);
+      } else if (side === "right" && dx > 58) {
+        triggerHaptic("light");
+        setRightPanelOpen(false);
+      }
+    }
+  };
+
+  const handleSheetPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    sheetDragRef.current = { y: e.clientY, active: true, didSwipe: false };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic events without active pointerId
+    }
+  };
+
+  const handleSheetPointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!sheetDragRef.current?.active) return;
+    const dy = e.clientY - sheetDragRef.current.y;
+    if (Math.abs(dy) > 4) setSheetDragDelta(dy);
+  };
+
+  const handleSheetPointerUp = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const state = sheetDragRef.current;
+    if (!state) return;
+    const dy = e.clientY - state.y;
+    setSheetDragDelta(0);
+    if (dy < -32) {
+      state.didSwipe = true;
+      triggerHaptic("light");
+      setMobileSheetSnap(mobileSheetSnap === "collapsed" ? "peek" : "expanded");
+    } else if (dy > 32) {
+      state.didSwipe = true;
+      triggerHaptic("light");
+      setMobileSheetSnap(mobileSheetSnap === "expanded" ? "peek" : "collapsed");
+    } else {
+      state.didSwipe = false;
+    }
+    state.active = false;
+  };
+
+  const baseSheetHeight = activeProcessId
+    ? "52px"
+    : mobileSheetSnap === "collapsed"
+      ? "68px"
+      : mobileSheetSnap === "peek"
+        ? "50dvh"
+        : "76dvh";
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden" style={{ background: "var(--surface-canvas-a)", color: "var(--text-primary)" }}>
@@ -251,14 +330,14 @@ export function App() {
 
       {/* Top Clinical Navigation Bar */}
       <header
-        className="z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3"
+        className="z-30 flex h-12 shrink-0 items-center justify-between gap-1.5 border-b px-2.5 sm:gap-2 sm:px-3"
         style={{
           background: "var(--surface-panel)",
           borderColor: "var(--border-hairline)",
           paddingTop: "env(safe-area-inset-top)",
         }}
       >
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
           <div className="flex items-center gap-2">
             <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="var(--accent)" strokeWidth="2" aria-hidden="true">
               <circle cx="12" cy="5" r="2.2" />
@@ -270,7 +349,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="hidden h-8 w-52 items-center gap-2 rounded-md border px-2.5 text-xs md:flex lg:w-72"
+            className="hidden h-8 w-64 items-center gap-2 rounded-md border px-2.5 text-xs lg:flex xl:w-72"
             style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)", color: "var(--text-muted)" }}
           >
             <Search className="h-3.5 w-3.5 shrink-0" />
@@ -285,7 +364,7 @@ export function App() {
 
         {/* Center controls: Male / Female switcher */}
         <div
-          className="inline-flex rounded-md border p-0.5 text-xs font-medium"
+          className="inline-flex shrink-0 rounded-md border p-0.5 text-xs font-medium"
           role="group"
           aria-label="Reference body sex"
           style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)" }}
@@ -295,7 +374,7 @@ export function App() {
               key={s}
               type="button"
               onClick={() => setSex(s)}
-              className="rounded border px-2.5 py-1 capitalize"
+              className="touch-target-sm rounded border px-2.5 py-1 capitalize"
               style={{
                 background: sex === s ? "var(--surface-elevated)" : "transparent",
                 borderColor: sex === s ? "var(--border-strong)" : "transparent",
@@ -309,12 +388,12 @@ export function App() {
         </div>
 
         {/* Right controls */}
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Open search"
-            className="flex h-8 w-8 items-center justify-center rounded-md border md:hidden"
+            className="touch-target-sm flex h-9 w-9 items-center justify-center rounded-md border lg:hidden"
             style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
           >
             <Search className="h-4 w-4" />
@@ -335,7 +414,7 @@ export function App() {
                 key={m}
                 type="button"
                 onClick={() => setMode(m)}
-                className="rounded border px-2.5 py-1"
+                className="touch-target-sm rounded border px-2.5 py-1"
                 style={{
                   background: mode === m && !activeProcessId ? "var(--surface-elevated)" : "transparent",
                   borderColor: mode === m && !activeProcessId ? "var(--border-strong)" : "transparent",
@@ -349,7 +428,7 @@ export function App() {
             <button
               type="button"
               onClick={() => runViewTransition(() => startProcess(activeProcessId ? null : "respiratory"))}
-              className="rounded border px-2.5 py-1"
+              className="touch-target-sm rounded border px-2.5 py-1"
               style={{
                 background: activeProcessId ? "var(--accent-tint)" : "transparent",
                 borderColor: activeProcessId ? "var(--accent)" : "transparent",
@@ -367,7 +446,7 @@ export function App() {
               onClick={() => setQuality(quality === "high" ? "balanced" : quality === "balanced" ? "mobile" : "high")}
               title={`Rendering quality: ${quality === "high" ? "High (N8AO + MSAA)" : quality === "balanced" ? "Balanced (Half-Res N8AO)" : "Lite (No Post-FX)"}`}
               aria-label="Cycle render quality"
-              className="hidden h-8 items-center gap-1 rounded-md border px-2 text-[11px] font-medium lg:inline-flex"
+              className="touch-target-sm hidden h-8 items-center gap-1 rounded-md border px-2 text-[11px] font-medium lg:inline-flex"
               style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
             >
               <Sparkles className="h-3.5 w-3.5" style={{ color: quality === "high" ? "var(--accent)" : "var(--text-muted)" }} />
@@ -379,7 +458,7 @@ export function App() {
             type="button"
             onClick={toggleTheme}
             aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
-            className="flex h-8 w-8 items-center justify-center rounded-md border"
+            className="touch-target-sm flex h-9 w-9 items-center justify-center rounded-md border lg:h-8 lg:w-8"
             style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
           >
             {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
@@ -389,7 +468,7 @@ export function App() {
             type="button"
             onClick={() => setShortcutsOpen(true)}
             aria-label="Keyboard shortcuts"
-            className="hidden h-8 w-8 items-center justify-center rounded-md border md:flex"
+            className="touch-target-sm hidden h-8 w-8 items-center justify-center rounded-md border md:flex"
             style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
           >
             <HelpCircle className="h-4 w-4" />
@@ -399,22 +478,58 @@ export function App() {
 
       {/* Main Content Area */}
       {mode === "licenses" ? (
-        <main className="min-h-0 flex-1 overflow-hidden">
-          <LicensesView />
+        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div
+            className="flex shrink-0 items-center border-b px-3 py-2 sm:hidden"
+            style={{ borderColor: "var(--border-hairline)", background: "var(--surface-panel)" }}
+          >
+            <button
+              type="button"
+              onClick={() => setMode("atlas")}
+              className="touch-target-y inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold"
+              style={{
+                borderColor: "var(--border-strong)",
+                background: "var(--surface-subtle)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Atlas
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <LicensesView />
+          </div>
         </main>
       ) : (
         <main className="relative flex min-h-0 flex-1 overflow-hidden">
           {/* Persistent QuickSystemRail when left drawer is closed on desktop/tablet */}
           {!isMobile && !deepDiveOpen && !leftPanelOpen && <QuickSystemRail />}
 
-          {/* Left Rail: docked on desktop (>=1024px), overlay drawer on tablet (768-1023px) */}
+          {/* Tap-outside backdrop to dismiss Tablet overlay drawers cleanly */}
+          {isTablet && !deepDiveOpen && (leftPanelOpen || rightPanelOpen) && (
+            <div
+              aria-hidden="true"
+              onClick={() => {
+                triggerHaptic("light");
+                setLeftPanelOpen(false);
+                setRightPanelOpen(false);
+              }}
+              className="absolute inset-0 z-30 bg-black/25 backdrop-blur-[1px]"
+            />
+          )}
+
+          {/* Left Rail: docked on desktop (>=1024px), swipeable z-40 overlay drawer on tablet (768-1023px) */}
           {!isMobile && !deepDiveOpen && leftPanelOpen && (
             <aside
-              className={`atlas-panel-smooth z-20 h-full ${leftWidth} shrink-0 border-r ${isTablet ? "absolute left-0 top-0" : ""}`}
+              onPointerDown={(e) => handleDrawerPointerDown("left", e)}
+              onPointerUp={(e) => handleDrawerPointerUp("left", e)}
+              className={`atlas-panel-smooth h-full ${leftWidth} shrink-0 border-r ${isTablet ? "absolute left-0 top-0 z-40" : "z-20"}`}
               style={{
                 background: "var(--surface-panel)",
                 borderColor: "var(--border-hairline)",
                 boxShadow: isTablet ? "var(--shadow-float)" : "none",
+                touchAction: isTablet ? "pan-y" : undefined,
               }}
               aria-label="Anatomy navigation"
             >
@@ -429,7 +544,7 @@ export function App() {
               onPinClick={(organId) => setPinAttempt({ organId, nonce: Date.now() })}
             />
 
-            {!deepDiveOpen && <ViewportBreadcrumbs />}
+            {!deepDiveOpen && !(isTablet && (leftPanelOpen || rightPanelOpen)) && <ViewportBreadcrumbs />}
 
             {/* Floating Crisp Quick-Info Card on structure selection (hidden when tablet Inspector overlays it) */}
             {!isMobile &&
@@ -515,14 +630,18 @@ export function App() {
               </div>
             )}
 
-            {/* Desktop Panel Toggle Handles */}
+            {/* Desktop/Tablet Panel Toggle Handles (z-50 sits cleanly above z-40 overlay drawers) */}
             {!isMobile && !deepDiveOpen && (
               <>
                 <button
                   type="button"
-                  onClick={() => setLeftPanelOpen(!leftPanelOpen)}
+                  onClick={() => {
+                    triggerHaptic("light");
+                    setLeftPanelOpen(!leftPanelOpen);
+                  }}
                   aria-label="Toggle systems drawer"
-                  className="absolute top-3 z-30 flex h-8 w-8 items-center justify-center rounded-md border"
+                  aria-expanded={leftPanelOpen}
+                  className="touch-target-sm absolute top-3 z-50 flex h-8 w-8 items-center justify-center rounded-md border"
                   style={{
                     left: isTablet && leftPanelOpen ? "276px" : "12px",
                     background: "var(--surface-panel)",
@@ -535,11 +654,15 @@ export function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setRightPanelOpen(!rightPanelOpen)}
+                  onClick={() => {
+                    triggerHaptic("light");
+                    setRightPanelOpen(!rightPanelOpen);
+                  }}
                   aria-label="Toggle inspector drawer"
-                  className="absolute top-3 z-30 flex h-8 w-8 items-center justify-center rounded-md border"
+                  aria-expanded={rightPanelOpen}
+                  className="touch-target-sm absolute top-3 z-50 flex h-8 w-8 items-center justify-center rounded-md border"
                   style={{
-                    right: isTablet && rightPanelOpen ? "344px" : "12px",
+                    right: isTablet && rightPanelOpen ? "328px" : "12px",
                     background: "var(--surface-panel)",
                     borderColor: "var(--border-hairline)",
                     boxShadow: "var(--shadow-float)",
@@ -590,40 +713,52 @@ export function App() {
               )}
               <button
                 type="button"
-                onClick={() => stepCamera("rotate", -0.35)}
+                onClick={() => {
+                  triggerHaptic("light");
+                  stepCamera("rotate", -0.35);
+                }}
                 aria-label="Rotate left"
                 title="Rotate left (Arrow Left)"
-                className="flex h-8 w-8 items-center justify-center rounded hover:opacity-80 md:h-7 md:w-7"
+                className="touch-target-sm flex h-9 w-9 items-center justify-center rounded hover:opacity-80 md:h-7 md:w-7"
                 style={{ color: "var(--text-secondary)" }}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
-                onClick={() => stepCamera("rotate", 0.35)}
+                onClick={() => {
+                  triggerHaptic("light");
+                  stepCamera("rotate", 0.35);
+                }}
                 aria-label="Rotate right"
                 title="Rotate right (Arrow Right)"
-                className="flex h-8 w-8 items-center justify-center rounded hover:opacity-80 md:h-7 md:w-7"
+                className="touch-target-sm flex h-9 w-9 items-center justify-center rounded hover:opacity-80 md:h-7 md:w-7"
                 style={{ color: "var(--text-secondary)" }}
               >
                 <RotateCw className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
-                onClick={() => stepCamera("zoom", -0.18)}
+                onClick={() => {
+                  triggerHaptic("light");
+                  stepCamera("zoom", -0.18);
+                }}
                 aria-label="Zoom in"
                 title="Zoom in (+)"
-                className="flex h-8 w-8 items-center justify-center rounded hover:opacity-80 md:h-7 md:w-7"
+                className="touch-target-sm flex h-9 w-9 items-center justify-center rounded hover:opacity-80 md:h-7 md:w-7"
                 style={{ color: "var(--text-secondary)" }}
               >
                 <ZoomIn className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
-                onClick={() => stepCamera("zoom", 0.18)}
+                onClick={() => {
+                  triggerHaptic("light");
+                  stepCamera("zoom", 0.18);
+                }}
                 aria-label="Zoom out"
                 title="Zoom out (-)"
-                className="flex h-8 w-8 items-center justify-center rounded hover:opacity-80 md:h-7 md:w-7"
+                className="touch-target-sm flex h-9 w-9 items-center justify-center rounded hover:opacity-80 md:h-7 md:w-7"
                 style={{ color: "var(--text-secondary)" }}
               >
                 <ZoomOut className="h-3.5 w-3.5" />
@@ -633,7 +768,7 @@ export function App() {
                 onClick={resetScene}
                 aria-label="Reset camera and layers"
                 title="Reset scene (R)"
-                className="flex h-8 items-center justify-center rounded px-2 text-xs font-medium hover:opacity-80 md:h-7"
+                className="touch-target-sm flex h-9 items-center justify-center rounded px-2 text-xs font-medium hover:opacity-80 md:h-7"
                 style={{ color: "var(--accent)" }}
               >
                 Reset
@@ -713,7 +848,9 @@ export function App() {
                   <button
                     type="button"
                     onClick={toggleLabels}
-                    className="inline-flex items-center gap-1 rounded border px-2 py-1 text-xs font-medium"
+                    aria-label="Toggle anatomical labels"
+                    title="Toggle labels"
+                    className="touch-target-sm inline-flex items-center gap-1 rounded border px-2 py-1 text-xs font-medium"
                     style={{
                       borderColor: showLabels ? "var(--accent)" : "var(--border-hairline)",
                       background: showLabels ? "var(--accent-tint)" : "transparent",
@@ -769,14 +906,17 @@ export function App() {
             )}
           </div>
 
-          {/* Right Rail: docked on desktop (>=1024px), overlay drawer on tablet (768-1023px) */}
+          {/* Right Rail: docked on desktop (>=1024px), swipeable z-40 overlay drawer on tablet (768-1023px) */}
           {!isMobile && !deepDiveOpen && rightPanelOpen && (
             <aside
-              className={`atlas-panel-smooth h-full ${rightWidth} shrink-0 border-l ${isTablet ? "absolute right-0 top-0 z-30" : "z-20"}`}
+              onPointerDown={(e) => handleDrawerPointerDown("right", e)}
+              onPointerUp={(e) => handleDrawerPointerUp("right", e)}
+              className={`atlas-panel-smooth h-full ${rightWidth} shrink-0 border-l ${isTablet ? "absolute right-0 top-0 z-40" : "z-20"}`}
               style={{
                 background: "var(--surface-panel)",
                 borderColor: "var(--border-hairline)",
                 boxShadow: isTablet ? "var(--shadow-float)" : "none",
+                touchAction: isTablet ? "pan-y" : undefined,
               }}
               aria-label={mode === "learn" ? "Learning and quiz panel" : "Structure inspector"}
             >
@@ -792,36 +932,48 @@ export function App() {
             </aside>
           )}
 
-          {/* Mobile Canvas-First Bottom Sheet (collapses content when Processes slideshow is open) */}
+          {/* Mobile Canvas-First Bottom Sheet (swipeable handle, smooth height snap, 0 horizontal overflow) */}
           {isMobile && !deepDiveOpen && (
             <div
-              className="fixed inset-x-0 bottom-0 z-30 flex flex-col rounded-t-xl border-t transition-[height] duration-200"
+              className={`fixed inset-x-0 bottom-0 z-30 flex w-full max-w-full flex-col overflow-hidden rounded-t-xl border-t ${
+                sheetDragDelta === 0 ? "transition-[height] duration-200 ease-out" : ""
+              }`}
               style={{
                 background: "var(--surface-panel)",
                 borderColor: "var(--border-strong)",
                 boxShadow: "var(--shadow-float)",
-                height: activeProcessId
-                  ? "46px"
-                  : mobileSheetSnap === "collapsed"
-                    ? "64px"
-                    : mobileSheetSnap === "peek"
-                      ? "44dvh"
-                      : "86dvh",
+                height:
+                  sheetDragDelta === 0 || activeProcessId
+                    ? baseSheetHeight
+                    : `clamp(68px, calc(${baseSheetHeight} - ${sheetDragDelta}px), 80dvh)`,
                 paddingBottom: "env(safe-area-inset-bottom)",
               }}
             >
               {!activeProcessId && (
                 <button
                   type="button"
-                  onClick={() =>
+                  onPointerDown={handleSheetPointerDown}
+                  onPointerMove={handleSheetPointerMove}
+                  onPointerUp={handleSheetPointerUp}
+                  onPointerCancel={() => {
+                    setSheetDragDelta(0);
+                    if (sheetDragRef.current) sheetDragRef.current.active = false;
+                  }}
+                  onClick={() => {
+                    if (sheetDragRef.current?.didSwipe) {
+                      sheetDragRef.current.didSwipe = false;
+                      return;
+                    }
+                    triggerHaptic("light");
                     setMobileSheetSnap(
                       mobileSheetSnap === "collapsed" ? "peek" : mobileSheetSnap === "peek" ? "expanded" : "collapsed"
-                    )
-                  }
-                  aria-label="Toggle bottom sheet height"
-                  className="flex shrink-0 flex-col items-center justify-center py-2"
+                    );
+                  }}
+                  aria-label="Toggle or drag bottom sheet height"
+                  className="flex min-h-[20px] shrink-0 cursor-grab flex-col items-center justify-center py-2.5 active:cursor-grabbing"
+                  style={{ touchAction: "none" }}
                 >
-                  <span className="h-1 w-10 rounded-full" style={{ background: "var(--border-strong)" }} />
+                  <span className="h-1 w-11 rounded-full" style={{ background: "var(--border-strong)" }} />
                 </button>
               )}
 
@@ -839,32 +991,37 @@ export function App() {
                 </div>
               )}
 
-              <div className="grid h-11 shrink-0 grid-cols-4 border-t text-[11px] font-medium" style={{ borderColor: "var(--border-hairline)" }}>
+              <div
+                className="grid h-12 w-full max-w-full shrink-0 grid-cols-4 overflow-hidden border-t text-[11px] font-medium"
+                style={{ borderColor: "var(--border-hairline)" }}
+              >
                 <button
                   type="button"
                   onClick={() => {
+                    triggerHaptic("light");
                     startProcess(null);
                     setMobileTab("systems");
                     setMobileSheetSnap("peek");
                     setMode("atlas");
                   }}
-                  className="inline-flex items-center justify-center gap-1"
+                  className="inline-flex min-w-0 items-center justify-center gap-1"
                   style={{ color: !activeProcessId && mobileTab === "systems" ? "var(--accent)" : "var(--text-muted)" }}
                 >
-                  <Layers className="h-3.5 w-3.5" /> Systems
+                  <Layers className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">Systems</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => {
+                    triggerHaptic("light");
                     startProcess(null);
                     setMobileTab("info");
                     setMobileSheetSnap("peek");
                     setMode("atlas");
                   }}
-                  className="inline-flex items-center justify-center gap-1"
+                  className="inline-flex min-w-0 items-center justify-center gap-1"
                   style={{ color: !activeProcessId && mobileTab === "info" ? "var(--accent)" : "var(--text-muted)" }}
                 >
-                  <Tag className="h-3.5 w-3.5" /> Details
+                  <Tag className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">Details</span>
                 </button>
                 <button
                   type="button"
@@ -873,23 +1030,24 @@ export function App() {
                     setMobileSheetSnap("collapsed");
                     startProcess(activeProcessId ? null : "respiratory");
                   }}
-                  className="inline-flex items-center justify-center gap-1"
+                  className="inline-flex min-w-0 items-center justify-center gap-1"
                   style={{ color: activeProcessId ? "var(--accent)" : "var(--text-muted)" }}
                 >
-                  <Sparkles className="h-3.5 w-3.5" /> Process
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">Process</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => {
+                    triggerHaptic("light");
                     startProcess(null);
                     setMobileTab("learn");
                     setMobileSheetSnap("peek");
                     setMode("learn");
                   }}
-                  className="inline-flex items-center justify-center gap-1"
+                  className="inline-flex min-w-0 items-center justify-center gap-1"
                   style={{ color: !activeProcessId && mobileTab === "learn" ? "var(--accent)" : "var(--text-muted)" }}
                 >
-                  <GraduationCap className="h-3.5 w-3.5" /> Learn
+                  <GraduationCap className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">Learn</span>
                 </button>
               </div>
             </div>

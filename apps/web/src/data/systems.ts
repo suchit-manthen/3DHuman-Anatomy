@@ -14,7 +14,7 @@ export const ANATOMY_SYSTEMS: SystemMeta[] = [
   {
     slug: "articular",
     name: "Articular System (Joints & Ligaments)",
-    shortName: "Joints & Ligaments",
+    shortName: "Joints",
     defaultLayerOrder: 18,
     accentHex: "#9EAAB5",
     description: "Joint capsules, articular cartilages, menisci, intervertebral discs, and ligaments.",
@@ -114,7 +114,7 @@ export const ANATOMY_SYSTEMS: SystemMeta[] = [
   {
     slug: "regional",
     name: "Fascia & Regional Envelope",
-    shortName: "Fascia & Regions",
+    shortName: "Fascia",
     defaultLayerOrder: 94,
     accentHex: "#B69C89",
     description: "Superficial fascial envelopes, cutaneous zones, and surface landmarks.",

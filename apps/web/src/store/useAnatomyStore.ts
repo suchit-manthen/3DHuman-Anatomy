@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { ANATOMY_SYSTEMS, SYSTEM_MAP } from "../data/systems";
 import { SYSTEM_PROCESSES, resolveProcessSlideTargets } from "../data/systemProcesses";
+import { triggerHaptic } from "../utils/haptics";
 import type { AtlasManifest, MicroInsetSlug, RegionSlug, ResolvedOrganInfo, SexModel, SystemSlug } from "../data/types";
 
 export type AppMode = "atlas" | "learn" | "licenses";
@@ -154,28 +155,28 @@ const pushUndo = (s: AnatomyState) => [...s.undoStack.slice(-24), capture(s)];
 
 export function getPresetCamera(sex: SexModel, preset: ViewPreset): { pos: [number, number, number]; target: [number, number, number] } {
   if (sex === "female") {
-    // Complete Whole-Body Female composite bounds: y in [0.008..1.63], center [0, 0.82, 0.01]
-    const t: [number, number, number] = [0, 0.82, 0.01];
+    // Complete Whole-Body Female composite bounds: y in [0.008..1.63]; target & pullback keep feet clear above A/P/R/L pill on 760px laptops too
+    const t: [number, number, number] = [0, 0.68, 0.01];
     switch (preset) {
-      case "anterior": return { pos: [0, 0.86, 3.04], target: t };
-      case "posterior": return { pos: [0, 0.86, -3.04], target: t };
-      case "right": return { pos: [-3.04, 0.86, 0.01], target: t };
-      case "left": return { pos: [3.04, 0.86, 0.01], target: t };
-      case "superior": return { pos: [0, 2.95, 0.24], target: t };
-      case "inferior": return { pos: [0, -1.1, 0.96], target: t };
-      default: return { pos: [0.44, 0.9, 3.04], target: t };
+      case "anterior": return { pos: [0, 0.76, 3.62], target: t };
+      case "posterior": return { pos: [0, 0.76, -3.62], target: t };
+      case "right": return { pos: [-3.62, 0.76, 0.01], target: t };
+      case "left": return { pos: [3.62, 0.76, 0.01], target: t };
+      case "superior": return { pos: [0, 3.25, 0.24], target: t };
+      case "inferior": return { pos: [0, -1.2, 1.05], target: t };
+      default: return { pos: [0.44, 0.8, 3.6], target: t };
     }
   }
-  // Z-Anatomy Male Whole-Body bounds: y in [0.009..1.705], center [0, 0.86, 0.01]
-  const t: [number, number, number] = [0, 0.86, 0.01];
+  // Z-Anatomy Male Whole-Body bounds: y in [0.009..1.705]; target & pullback keep feet clear above A/P/R/L pill on 760px laptops too
+  const t: [number, number, number] = [0, 0.72, 0.01];
   switch (preset) {
-    case "anterior": return { pos: [0, 0.9, 3.18], target: t };
-    case "posterior": return { pos: [0, 0.9, -3.18], target: t };
-    case "right": return { pos: [-3.18, 0.9, 0.01], target: t };
-    case "left": return { pos: [3.18, 0.9, 0.01], target: t };
-    case "superior": return { pos: [0, 3.1, 0.25], target: t };
-    case "inferior": return { pos: [0, -1.15, 1.0], target: t };
-    default: return { pos: [0.46, 0.94, 3.16], target: t };
+    case "anterior": return { pos: [0, 0.8, 3.76], target: t };
+    case "posterior": return { pos: [0, 0.8, -3.76], target: t };
+    case "right": return { pos: [-3.76, 0.8, 0.01], target: t };
+    case "left": return { pos: [3.76, 0.8, 0.01], target: t };
+    case "superior": return { pos: [0, 3.4, 0.25], target: t };
+    case "inferior": return { pos: [0, -1.25, 1.08], target: t };
+    default: return { pos: [0.46, 0.84, 3.74], target: t };
   }
 }
 
@@ -300,6 +301,7 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
 
   setSex: (sex) =>
     set(() => {
+      triggerHaptic("medium");
       const cam = getPresetCamera(sex, "reset");
       return {
         sex,
@@ -331,17 +333,21 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
     }),
 
   setMode: (mode) =>
-    set((s) => ({
+    set((s) => {
+      triggerHaptic("light");
+      return {
       mode,
       ...(mode !== "atlas" ? { activeProcessId: null, processHighlightIds: [] } : {}),
       ...(mode === "atlas" && s.mode === "learn"
         ? { quizHighlightIds: [], quizCorrectIds: [], quizWrongId: null, quizAwaitingPin: false }
         : {}),
       announcement: `Entered ${mode === "atlas" ? "3D Atlas" : mode === "learn" ? "Learning Mode" : "Licenses and Attribution"}.`,
-    })),
+    };
+    }),
 
   toggleTheme: () =>
     set((s) => {
+      triggerHaptic("light");
       const next = s.theme === "light" ? "dark" : "light";
       if (typeof document !== "undefined") document.documentElement.dataset.theme = next;
       return { theme: next };
@@ -366,7 +372,9 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
     }),
 
   selectOrgan: (organId, info, openPanel = true) =>
-    set((s) => ({
+    set((s) => {
+      if (organId) triggerHaptic("light");
+      return {
       selectedOrganId: organId,
       selectedInfo: info,
       quickCardDismissed: false,
@@ -374,7 +382,8 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
       mobileSheetSnap: openPanel && organId ? "peek" : s.mobileSheetSnap,
       mobileTab: openPanel && organId ? "info" : s.mobileTab,
       announcement: info ? `Selected ${info.displayName}. Quick card and Inspector updated.` : "Selection cleared.",
-    })),
+    };
+    }),
 
   dismissQuickCard: () => set({ quickCardDismissed: true }),
 
@@ -389,6 +398,7 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
 
   toggleSystem: (slug) =>
     set((s) => {
+      triggerHaptic("light");
       const nextVal = !s.visibleSystems[slug];
       return {
         undoStack: pushUndo(s),
@@ -406,14 +416,17 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
     })),
 
   soloSystem: (slug) =>
-    set((s) => ({
+    set((s) => {
+      triggerHaptic("medium");
+      return {
       undoStack: pushUndo(s),
       redoStack: [],
       visibleSystems: Object.fromEntries(ANATOMY_SYSTEMS.map((x) => [x.slug, x.slug === slug])) as Record<SystemSlug, boolean>,
       isolatedKeys: [],
       ghostOthers: false,
       announcement: `Soloed ${SYSTEM_MAP[slug].name}.`,
-    })),
+    };
+    }),
 
   setVisibleSystemsDirect: (systems) =>
     set((s) => {
@@ -445,14 +458,17 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
     }),
 
   hideKey: (key) =>
-    set((s) => ({
+    set((s) => {
+      triggerHaptic("warning");
+      return {
       undoStack: pushUndo(s),
       redoStack: [],
       hiddenKeys: s.hiddenKeys.includes(key) ? s.hiddenKeys : [...s.hiddenKeys, key],
       selectedOrganId: s.selectedOrganId === key ? null : s.selectedOrganId,
       selectedInfo: s.selectedOrganId === key ? null : s.selectedInfo,
       announcement: `Hid structure. Press Ctrl+Z to undo.`,
-    })),
+    };
+    }),
 
   unhideKey: (key) =>
     set((s) => ({
@@ -462,14 +478,17 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
     })),
 
   isolateKey: (key, ghost = false) =>
-    set((s) => ({
+    set((s) => {
+      triggerHaptic("light");
+      return {
       undoStack: pushUndo(s),
       redoStack: [],
       isolatedKeys: s.isolatedKeys.length === 1 && s.isolatedKeys[0] === key && s.ghostOthers === ghost ? [] : [key],
       ghostOthers: ghost,
       hiddenKeys: s.hiddenKeys.filter((k) => k !== key),
       announcement: ghost ? `Ghosting surroundings around selection.` : `Isolated selected structure.`,
-    })),
+    };
+    }),
 
   toggleGhostOthers: () =>
     set((s) => ({
@@ -478,10 +497,13 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
     })),
 
   togglePeelMode: () =>
-    set((s) => ({
+    set((s) => {
+      triggerHaptic("light");
+      return {
       peelMode: !s.peelMode,
       announcement: `Peel mode ${!s.peelMode ? "enabled: click any mesh to hide it" : "disabled"}.`,
-    })),
+    };
+    }),
 
   toggleLabels: () => set((s) => ({ showLabels: !s.showLabels })),
 
@@ -508,6 +530,7 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
     set((s) => {
       const targetId = organId ?? s.selectedOrganId;
       if (!targetId) return s;
+      triggerHaptic("medium");
       const reduced =
         typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       const snapshot = s.preDeepDiveSnapshot ?? capture(s);
@@ -532,6 +555,7 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
   exitDeepDive: () =>
     set((s) => {
       if (!s.deepDiveOpen) return s;
+      triggerHaptic("light");
       const restored = s.preDeepDiveSnapshot;
       const cam = getPresetCamera(s.sex, "reset");
       return {
@@ -550,6 +574,7 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
   startProcess: (processId) =>
     set((s) => {
       if (!processId) {
+        if (s.activeProcessId) triggerHaptic("light");
         const restored = s.preProcessSnapshot;
         const restoreSex = s.preProcessSex ?? s.sex;
         const sexChanged = restoreSex !== s.sex;
@@ -573,12 +598,14 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
           announcement: "Exited process slideshow.",
         };
       }
+      triggerHaptic("medium");
       return buildProcessSlidePatch(s, processId, 0, true);
     }),
 
   setProcessStep: (step) =>
     set((s) => {
       if (!s.activeProcessId) return s;
+      triggerHaptic("light");
       return buildProcessSlidePatch(s, s.activeProcessId, step, false);
     }),
 
@@ -619,6 +646,7 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
 
   resetScene: () =>
     set((s) => {
+      triggerHaptic("light");
       const cam = getPresetCamera(s.sex, "reset");
       return {
         visibleSystems: defaultVisibilityForSex(s.sex),

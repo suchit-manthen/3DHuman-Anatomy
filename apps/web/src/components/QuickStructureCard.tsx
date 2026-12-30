@@ -24,7 +24,7 @@ export function QuickStructureCard({ info, sex, onOpenDeepDive, onHide, onIsolat
   return (
     <section
       aria-label={`Quick summary for ${info.displayName}`}
-      className="atlas-card-enter pointer-events-auto absolute bottom-[122px] right-3 z-30 w-[min(340px,calc(100%-24px))] overflow-hidden rounded-xl border sm:bottom-[120px]"
+      className="atlas-card-enter pointer-events-auto absolute bottom-[122px] left-1/2 z-30 w-[min(320px,calc(100%-20px))] -translate-x-1/2 overflow-hidden rounded-xl border sm:bottom-[120px] xl:left-auto xl:right-3 xl:translate-x-0"
       style={{
         background: "var(--surface-panel)",
         borderColor: "var(--border-strong)",
@@ -64,7 +64,7 @@ export function QuickStructureCard({ info, sex, onOpenDeepDive, onHide, onIsolat
           type="button"
           onClick={onClose}
           aria-label="Close quick info card"
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border hover:opacity-80"
+          className="touch-target-sm flex h-7 w-7 shrink-0 items-center justify-center rounded-md border hover:opacity-80"
           style={{ borderColor: "var(--border-hairline)", color: "var(--text-muted)" }}
         >
           <X className="h-3.5 w-3.5" />
@@ -126,7 +126,7 @@ export function QuickStructureCard({ info, sex, onOpenDeepDive, onHide, onIsolat
             type="button"
             onClick={onHide}
             title="Hide structure (H)"
-            className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium hover:opacity-85"
+            className="touch-target-y inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium hover:opacity-85"
             style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)", color: "var(--text-secondary)" }}
           >
             <EyeOff className="h-3.5 w-3.5" /> Hide
@@ -135,7 +135,7 @@ export function QuickStructureCard({ info, sex, onOpenDeepDive, onHide, onIsolat
             type="button"
             onClick={onIsolate}
             title="Isolate in full body (I)"
-            className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium hover:opacity-85"
+            className="touch-target-y inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium hover:opacity-85"
             style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)", color: "var(--text-secondary)" }}
           >
             <Focus className="h-3.5 w-3.5" /> Isolate
@@ -143,7 +143,7 @@ export function QuickStructureCard({ info, sex, onOpenDeepDive, onHide, onIsolat
           <button
             type="button"
             onClick={onOpenDeepDive}
-            className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-semibold text-white shadow-sm hover:opacity-95"
+            className="touch-target-y inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-semibold text-white shadow-sm hover:opacity-95"
             style={{ background: "var(--accent)" }}
           >
             <Sparkles className="h-3.5 w-3.5" />

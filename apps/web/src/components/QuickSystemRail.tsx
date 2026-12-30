@@ -30,7 +30,7 @@ export function QuickSystemRail() {
             title={`${sys.name} (${active ? "Visible" : "Hidden"})`}
             aria-label={`Toggle ${sys.name}`}
             aria-pressed={active}
-            className="relative flex h-8 w-8 items-center justify-center rounded-md border text-[10px] font-semibold transition-colors"
+            className="touch-target-sm relative flex h-8 w-8 items-center justify-center rounded-md border text-[10px] font-semibold transition-colors"
             style={{
               borderColor: active ? "var(--accent)" : "transparent",
               background: active ? "var(--accent-tint)" : "transparent",
