@@ -7,8 +7,10 @@ import {
   Microscope,
   Pause,
   Play,
+  Ruler,
   Stethoscope,
 } from "lucide-react";
+import { getAnatomicalSize } from "../data/anatomicalSizes";
 import { CONCEPT_MAP } from "../data/concepts";
 import { MICRO_INSETS, SYSTEM_MAP } from "../data/systems";
 import { getTextbookBrief } from "../data/textbookFacts";
@@ -24,6 +26,7 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
   const headingRef = useRef<HTMLHeadingElement | null>(null);
 
   const selectedInfo = useAnatomyStore((s) => s.selectedInfo);
+  const sex = useAnatomyStore((s) => s.sex);
   const manifest = useAnatomyStore((s) => s.manifest);
   const deepDiveSpinning = useAnatomyStore((s) => s.deepDiveSpinning);
   const exitDeepDive = useAnatomyStore((s) => s.exitDeepDive);
@@ -48,6 +51,7 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
 
   const sys = SYSTEM_MAP[selectedInfo.system];
   const brief = getTextbookBrief(selectedInfo);
+  const size = getAnatomicalSize(selectedInfo, sex);
 
   const jumpToRelated = (targetSlug: string) => {
     if (!manifest) return;
@@ -223,6 +227,22 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
 
           {/* Structured Clinical Reference Rows */}
           <section className="divide-y rounded-lg border text-xs" style={{ borderColor: "var(--border-hairline)" }}>
+            {size && (
+              <div className="grid grid-cols-[110px_1fr] gap-2 px-3 py-2.5" style={{ background: "var(--surface-subtle)" }}>
+                <span className="inline-flex items-center gap-1 font-semibold" style={{ color: "var(--text-muted)" }}>
+                  <Ruler className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
+                  {sex === "female" ? "Female Avg" : "Male Avg"}
+                </span>
+                <span className="font-semibold tabular-nums" style={{ color: "var(--text-primary)" }}>
+                  {size.formatted}
+                  {size.note && (
+                    <span className="ml-1.5 font-normal" style={{ color: "var(--text-secondary)" }}>
+                      · {size.label} ({size.note})
+                    </span>
+                  )}
+                </span>
+              </div>
+            )}
             <div className="grid grid-cols-[110px_1fr] gap-2 px-3 py-2.5">
               <span className="font-semibold" style={{ color: "var(--text-muted)" }}>Blood Supply</span>
               <span style={{ color: "var(--text-primary)" }}>{brief.bloodSupply}</span>

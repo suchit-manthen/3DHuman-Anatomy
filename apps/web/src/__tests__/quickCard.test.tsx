@@ -72,8 +72,23 @@ describe("Textbook Knowledge Base & Floating Quick-Info Card", () => {
 
     expect(screen.getByText("Femur (right)")).toBeTruthy();
     expect(screen.getByText(/Os femoris/i)).toBeTruthy();
+    expect(screen.getByText("~48 cm (18.9 in)")).toBeTruthy();
     const deepDiveBtn = screen.getByRole("button", { name: /deep dive/i });
     fireEvent.click(deepDiveBtn);
     expect(onDeepDive).toHaveBeenCalledTimes(1);
+  });
+
+  it("omits size row on QuickStructureCard for small irrelevant structures", () => {
+    render(
+      <QuickStructureCard
+        info={uncuratedInfo}
+        sex="male"
+        onOpenDeepDive={vi.fn()}
+        onHide={vi.fn()}
+        onIsolate={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByText(/cm \(/i)).toBeNull();
   });
 });

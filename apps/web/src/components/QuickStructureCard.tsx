@@ -1,19 +1,25 @@
-import { AlertTriangle, ArrowRight, EyeOff, Focus, Sparkles, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, EyeOff, Focus, Ruler, Sparkles, X } from "lucide-react";
+import { getAnatomicalSize } from "../data/anatomicalSizes";
 import { SYSTEM_MAP } from "../data/systems";
 import { getTextbookBrief } from "../data/textbookFacts";
-import type { ResolvedOrganInfo } from "../data/types";
+import type { ResolvedOrganInfo, SexModel } from "../data/types";
+import { useAnatomyStore } from "../store/useAnatomyStore";
 
 interface Props {
   info: ResolvedOrganInfo;
+  sex?: SexModel;
   onOpenDeepDive: () => void;
   onHide: () => void;
   onIsolate: () => void;
   onClose: () => void;
 }
 
-export function QuickStructureCard({ info, onOpenDeepDive, onHide, onIsolate, onClose }: Props) {
+export function QuickStructureCard({ info, sex, onOpenDeepDive, onHide, onIsolate, onClose }: Props) {
+  const storeSex = useAnatomyStore((s) => s.sex);
+  const activeSex = sex ?? storeSex;
   const sys = SYSTEM_MAP[info.system];
   const brief = getTextbookBrief(info);
+  const size = getAnatomicalSize(info, activeSex);
 
   return (
     <section
@@ -70,6 +76,25 @@ export function QuickStructureCard({ info, onOpenDeepDive, onHide, onIsolate, on
         <p className="text-xs font-medium leading-snug" style={{ color: "var(--text-primary)" }}>
           {brief.summary}
         </p>
+
+        {size && (
+          <div
+            className="inline-flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-[11px]"
+            style={{
+              borderColor: "var(--border-hairline)",
+              background: "var(--surface-subtle)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: "var(--text-secondary)" }}>
+              <Ruler className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
+              {size.label} ({activeSex === "female" ? "Female" : "Male"})
+            </span>
+            <span className="shrink-0 font-semibold tabular-nums" style={{ color: "var(--text-primary)" }}>
+              {size.formatted}
+            </span>
+          </div>
+        )}
 
         {info.variantNote && (
           <div

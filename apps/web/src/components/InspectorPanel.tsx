@@ -10,9 +10,11 @@ import {
   Ghost,
   Link2,
   Microscope,
+  Ruler,
   Sparkles,
   X,
 } from "lucide-react";
+import { getAnatomicalSize } from "../data/anatomicalSizes";
 import { CONCEPT_MAP } from "../data/concepts";
 import { MICRO_INSETS, SYSTEM_MAP } from "../data/systems";
 import { useAnatomyStore } from "../store/useAnatomyStore";
@@ -32,6 +34,7 @@ export function InspectorPanel({ onAddedToFsrs }: Props) {
 
   const selectedOrganId = useAnatomyStore((s) => s.selectedOrganId);
   const selectedInfo = useAnatomyStore((s) => s.selectedInfo);
+  const sex = useAnatomyStore((s) => s.sex);
   const manifest = useAnatomyStore((s) => s.manifest);
   const selectOrgan = useAnatomyStore((s) => s.selectOrgan);
   const requestFocusOrgan = useAnatomyStore((s) => s.requestFocusOrgan);
@@ -55,6 +58,7 @@ export function InspectorPanel({ onAddedToFsrs }: Props) {
   }
 
   const sys = SYSTEM_MAP[selectedInfo.system];
+  const size = getAnatomicalSize(selectedInfo, sex);
 
   const handleReport = async () => {
     if (!reportText.trim()) return;
@@ -229,6 +233,27 @@ export function InspectorPanel({ onAddedToFsrs }: Props) {
       <div className="thin-scroll flex-1 space-y-4 overflow-y-auto px-4 py-3.5 text-sm leading-relaxed">
         {tab === "overview" && (
           <>
+            {size && (
+              <section
+                className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5"
+                style={{ borderColor: "var(--border-strong)", background: "var(--surface-subtle)" }}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                    <Ruler className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
+                    {size.label} ({sex === "female" ? "Female" : "Male"})
+                  </div>
+                  {size.note && (
+                    <div className="mt-0.5 text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                      {size.note}
+                    </div>
+                  )}
+                </div>
+                <span className="shrink-0 text-sm font-semibold tabular-nums" style={{ color: "var(--text-primary)" }}>
+                  {size.formatted}
+                </span>
+              </section>
+            )}
             {selectedInfo.path.length > 0 && (
               <section>
                 <h3 className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
