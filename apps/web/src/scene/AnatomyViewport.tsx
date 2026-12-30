@@ -21,17 +21,21 @@ import {
   applyCursorZoomStep,
   clampOrbitTarget,
   computeCursorZoomAnchor,
+  isObjectTreeVisible,
   wheelDeltaToZoomFactor,
 } from "./cameraControls";
 import { LeaderLineLabels, type LeaderPin } from "./LeaderLineLabels";
 import { OrientationGizmo } from "./OrientationGizmo";
 import { PostProcessingEffects } from "./PostProcessingEffects";
+import { createFallbackManifestOrgan, evaluateTapGesture, type TapPoint } from "./touchPicking";
 
 interface SceneProps {
   onPinsUpdate: (pins: LeaderPin[]) => void;
   onPinClick: (organId: string) => void;
   onSelectRecordById: (fn: (organId: string) => void) => void;
   onInteractingChange: (interacting: boolean) => void;
+  lastTapSelectAtRef: React.MutableRefObject<number>;
+  multiTouchRef: React.MutableRefObject<boolean>;
   isInteracting: boolean;
   isMobile: boolean;
 }
@@ -67,6 +71,8 @@ function RealAnatomyScene({
   onPinClick,
   onSelectRecordById,
   onInteractingChange,
+  lastTapSelectAtRef,
+  multiTouchRef,
   isInteracting,
   isMobile,
 }: SceneProps) {
@@ -86,7 +92,9 @@ function RealAnatomyScene({
     remainingFactor: number;
   } | null>(null);
   const labelFrame = useRef(0);
-  const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
+  const activePointersRef = useRef<Set<number>>(new Set());
+  const tapStartRef = useRef<(TapPoint & { organId: string | null }) | null>(null);
+  const commitTapRef = useRef<(organId: string) => void>(() => {});
   const lastHoverTs = useRef(0);
   const dragTimerRef = useRef<number | null>(null);
   const floatClockRef = useRef(0);
@@ -384,8 +392,48 @@ function RealAnatomyScene({
       invalidate();
     };
 
-    const onPointerDownDom = () => {
+    const onPointerDownDom = (ev: PointerEvent) => {
       cursorZoomRef.current = null;
+      activePointersRef.current.add(ev.pointerId);
+      if (activePointersRef.current.size > 1) {
+        multiTouchRef.current = true;
+      }
+    };
+
+    const onPointerUpOrCancelDom = (ev: PointerEvent) => {
+      activePointersRef.current.delete(ev.pointerId);
+      const isCancel = ev.type === "pointercancel";
+      if (isCancel) {
+        tapStartRef.current = null;
+      } else {
+        // Fallback if a finger tapped a thin nerve/vessel/muscle edge on pointerdown and
+        // rolled <= 18px onto empty canvas before lifting (where <group onPointerUp> won't fire).
+        const snapshot = {
+          x: ev.clientX,
+          y: ev.clientY,
+          ts: performance.now(),
+          pointerId: ev.pointerId,
+          pointerType: ev.pointerType || "touch",
+          button: ev.button,
+        };
+        queueMicrotask(() => {
+          const start = tapStartRef.current;
+          if (!start?.organId || start.pointerId !== snapshot.pointerId) return;
+          if (!evaluateTapGesture(start, snapshot, multiTouchRef.current)) {
+            tapStartRef.current = null;
+            return;
+          }
+          tapStartRef.current = null;
+          lastTapSelectAtRef.current = performance.now();
+          commitTapRef.current(start.organId);
+        });
+      }
+      if (activePointersRef.current.size === 0) {
+        // Keep multiTouchRef briefly through this tick so trailing pointerup/miss ignores pinch release
+        window.setTimeout(() => {
+          if (activePointersRef.current.size === 0) multiTouchRef.current = false;
+        }, 60);
+      }
     };
 
     const onDoubleClickDom = (event: MouseEvent) => {
@@ -414,13 +462,17 @@ function RealAnatomyScene({
 
     dom.addEventListener("wheel", onWheel, { passive: false, capture: true });
     dom.addEventListener("pointerdown", onPointerDownDom, { passive: true });
+    dom.addEventListener("pointerup", onPointerUpOrCancelDom, { passive: true });
+    dom.addEventListener("pointercancel", onPointerUpOrCancelDom, { passive: true });
     dom.addEventListener("dblclick", onDoubleClickDom);
     return () => {
       dom.removeEventListener("wheel", onWheel, { capture: true });
       dom.removeEventListener("pointerdown", onPointerDownDom);
+      dom.removeEventListener("pointerup", onPointerUpOrCancelDom);
+      dom.removeEventListener("pointercancel", onPointerUpOrCancelDom);
       dom.removeEventListener("dblclick", onDoubleClickDom);
     };
-  }, [gl, camera, invalidate]);
+  }, [gl, camera, invalidate, multiTouchRef]);
 
   // Camera View Offset: Right-Half Deep Dive, Upper-Stage Process Slideshow, OR Mobile Bottom Sheet
   useEffect(() => {
@@ -798,7 +850,8 @@ function RealAnatomyScene({
   const pickBest = (e: ThreeEvent<PointerEvent>) => {
     for (const hit of e.intersections) {
       const mesh = hit.object;
-      if (!mesh.visible) continue;
+      // Check FULL ancestor chain so hidden system groups (group.visible = false) NEVER swallow taps!
+      if (!isObjectTreeVisible(mesh)) continue;
       const ud = mesh.userData as { organId?: string; displayName?: string; system?: SystemSlug };
       if (!ud?.organId) continue;
       if (
@@ -814,36 +867,86 @@ function RealAnatomyScene({
   };
 
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
-    pointerDownPos.current = { x: e.clientX, y: e.clientY };
+    // Do NOT stopPropagation here so OrbitControls always receives drag/pinch gestures.
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (activePointersRef.current.size > 1) {
+      multiTouchRef.current = true;
+      tapStartRef.current = null;
+      return;
+    }
+    const downHit = pickBest(e);
+    tapStartRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      ts: performance.now(),
+      pointerId: e.pointerId,
+      pointerType: e.pointerType || "touch",
+      button: e.button,
+      organId: downHit?.organId ?? null,
+    };
   };
 
-  const handleClick = (e: ThreeEvent<PointerEvent>) => {
-    e.stopPropagation();
-    if (e.button !== 0) return;
-    if (pointerDownPos.current) {
-      if (Math.hypot(e.clientX - pointerDownPos.current.x, e.clientY - pointerDownPos.current.y) > 6) return;
-    }
-    const hit = pickBest(e);
-    if (!hit?.organId) return;
+  const commitOrganTap = useCallback(
+    (organId: string) => {
+      const st = useAnatomyStore.getState();
+      if (st.quizAwaitingPin) {
+        onPinClick(organId);
+        return;
+      }
+      if (st.peelMode) {
+        hideKey(organId);
+        return;
+      }
+      const rec = allRecords.get(organId);
+      const m = manifestRef.current;
+      if (rec && m) {
+        const organMeta =
+          rec.manifestOrgan ?? createFallbackManifestOrgan(rec.organId, rec.displayName, rec.system, rec.organId);
+        selectOrgan(rec.organId, resolveOrganInfo(organMeta, m, rec.meshExtras), true);
+      }
+    },
+    [allRecords, hideKey, onPinClick, selectOrgan]
+  );
 
-    if (quizAwaitingPin) {
-      onPinClick(hit.organId);
-      return;
-    }
-    if (peelMode) {
-      hideKey(hit.organId);
-      return;
-    }
-    const rec = allRecords.get(hit.organId);
-    const m = manifestRef.current;
-    if (rec && m && rec.manifestOrgan) {
-      selectOrgan(rec.organId, resolveOrganInfo(rec.manifestOrgan, m, rec.meshExtras), true);
-    }
+  useEffect(() => {
+    commitTapRef.current = commitOrganTap;
+  }, [commitOrganTap]);
+
+  const handlePointerUp = (e: ThreeEvent<PointerEvent>) => {
+    const start = tapStartRef.current;
+    tapStartRef.current = null;
+
+    const isTap = evaluateTapGesture(
+      start,
+      {
+        x: e.clientX,
+        y: e.clientY,
+        ts: performance.now(),
+        pointerId: e.pointerId,
+        pointerType: e.pointerType || start?.pointerType || "touch",
+        button: e.button,
+      },
+      multiTouchRef.current
+    );
+    if (!isTap) return;
+
+    // Prefer exact hit at lift point, falling back to pointerdown hit if a finger rolled
+    // slightly off a thin nerve, vessel, or muscle fiber within the touch slop threshold.
+    const organId = pickBest(e)?.organId ?? start?.organId;
+    if (!organId) return;
+
+    e.stopPropagation();
+    lastTapSelectAtRef.current = performance.now();
+    commitOrganTap(organId);
+  };
+
+  const handlePointerCancel = () => {
+    tapStartRef.current = null;
   };
 
   const handleDoubleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    const hit = e.intersections.find((h) => h.object.visible && h.object.userData?.organId);
+    const hit = e.intersections.find((h) => isObjectTreeVisible(h.object) && h.object.userData?.organId);
     const id = hit?.object.userData?.organId as string | undefined;
     if (!id) return;
     const rec = allRecords.get(id);
@@ -954,7 +1057,8 @@ function RealAnatomyScene({
       <group
         ref={rootGroupRef}
         onPointerDown={handlePointerDown}
-        onClick={handleClick}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onDoubleClick={handleDoubleClick}
         onPointerMove={handlePointerMove}
         onPointerOut={handlePointerOut}
@@ -994,6 +1098,8 @@ export function AnatomyViewport({ onPinClick, isMobile }: ViewportProps) {
   const [isInteracting, setIsInteracting] = useState(false);
   const [pins, setPins] = useState<LeaderPin[]>([]);
   const selectByIdRef = useRef<(organId: string) => void>(() => {});
+  const lastTapSelectAtRef = useRef(0);
+  const multiTouchRef = useRef(false);
 
   const hoveredName = useAnatomyStore((s) => s.hoveredName);
   const hoverPos = useAnatomyStore((s) => s.hoverPos);
@@ -1021,6 +1127,7 @@ export function AnatomyViewport({ onPinClick, isMobile }: ViewportProps) {
         style={{ touchAction: "none" }}
         aria-hidden="true"
         onPointerMissed={() => {
+          if (multiTouchRef.current || performance.now() - lastTapSelectAtRef.current < 180) return;
           if (!quizAwaitingPin && !peelMode && !deepDiveOpen) selectOrgan(null, null, false);
         }}
         onCreated={({ gl }) => {
@@ -1039,6 +1146,8 @@ export function AnatomyViewport({ onPinClick, isMobile }: ViewportProps) {
             selectByIdRef.current = fn;
           }}
           onInteractingChange={handleInteractingChange}
+          lastTapSelectAtRef={lastTapSelectAtRef}
+          multiTouchRef={multiTouchRef}
           isInteracting={isInteracting}
           isMobile={isMobile}
         />

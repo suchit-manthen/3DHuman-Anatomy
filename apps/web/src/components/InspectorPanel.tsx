@@ -86,12 +86,12 @@ export function InspectorPanel({ onAddedToFsrs }: Props) {
       {/* Header */}
       <div className="border-b px-4 py-3" style={{ borderColor: "var(--border-hairline)" }}>
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="text-[16px] font-semibold leading-snug" style={{ color: "var(--text-primary)" }}>
+          <div className="min-w-0 flex-1">
+            <h2 className="break-words text-[16px] font-semibold leading-snug [overflow-wrap:anywhere]" style={{ color: "var(--text-primary)" }}>
               {selectedInfo.displayName}
             </h2>
             {selectedInfo.latinName && (
-              <p className="font-latin text-xs" style={{ color: "var(--text-muted)" }}>
+              <p className="font-latin break-words text-xs [overflow-wrap:anywhere]" style={{ color: "var(--text-muted)" }}>
                 {selectedInfo.latinName}
               </p>
             )}
@@ -100,7 +100,7 @@ export function InspectorPanel({ onAddedToFsrs }: Props) {
             type="button"
             onClick={() => selectOrgan(null, null, false)}
             aria-label="Clear selection"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded border"
+            className="touch-target-sm flex h-7 w-7 shrink-0 items-center justify-center rounded border"
             style={{ borderColor: "var(--border-hairline)", color: "var(--text-muted)" }}
           >
             <X className="h-3.5 w-3.5" />

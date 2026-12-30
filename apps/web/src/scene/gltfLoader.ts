@@ -10,6 +10,7 @@ import {
   type BundleSourceRole,
 } from "./femaleComposite";
 import { resolveTissueMaterialKey, type MaterialKey, type MaterialPool } from "./materials";
+import { createFallbackManifestOrgan, formatFallbackOrganName } from "./touchPicking";
 
 export interface AnatomyMeshRecord {
   organId: string;
@@ -151,6 +152,10 @@ export function flattenGltfScene(
     if (!organ && /^\?+$/.test(rawName.trim())) continue;
 
     const organId = organ?.organ_id || normalizeNodeKey(stripPrimitiveSuffix(rawName)) || `mesh_${mesh.id}`;
+    const resolvedSystem = organ?.system ?? system;
+    const displayName = organ?.name_en || formatFallbackOrganName(rawName);
+    const resolvedOrgan =
+      organ ?? createFallbackManifestOrgan(organId, displayName, resolvedSystem, mesh.name || rawName);
 
     // Skip male pelvis/spine/sex-specific structures when composing Option-B Female shared bundles
     if (
@@ -189,8 +194,8 @@ export function flattenGltfScene(
       pendingBvhMeshes.push(mesh);
     }
 
-    const matKey = resolveTissueMaterialKey(organ?.system ?? system, organ, rawName);
-    const vesselKind = inferVesselKind(organ?.system ?? system, matKey);
+    const matKey = resolveTissueMaterialKey(resolvedSystem, resolvedOrgan, displayName);
+    const vesselKind = inferVesselKind(resolvedSystem, matKey);
 
     if (materials) {
       if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
@@ -205,8 +210,8 @@ export function flattenGltfScene(
     mesh.userData = {
       ...mergedExtras,
       organId,
-      system: organ?.system ?? system,
-      displayName: organ?.name_en || rawName,
+      system: resolvedSystem,
+      displayName,
       vesselKind,
       sourceRole,
     };
@@ -224,17 +229,17 @@ export function flattenGltfScene(
       meshBox.getCenter(centroid);
       records.set(organId, {
         organId,
-        displayName: organ?.name_en || rawName,
-        latinName: (organ?.ta2_latin || "").replace(/^\(|\)$/g, "").trim(),
-        system: organ?.system ?? system,
-        laterality: inferLaterality(organId, organ?.name_en || rawName),
-        path: organ?.path ?? [],
+        displayName,
+        latinName: (resolvedOrgan.ta2_latin || "").replace(/^\(|\)$/g, "").trim(),
+        system: resolvedSystem,
+        laterality: inferLaterality(organId, displayName),
+        path: resolvedOrgan.path ?? [],
         vesselKind,
         baseMaterialKey: matKey,
         meshes: [mesh],
         centroid,
         bbox: meshBox,
-        manifestOrgan: organ,
+        manifestOrgan: resolvedOrgan,
         meshExtras: mergedExtras,
       });
     }

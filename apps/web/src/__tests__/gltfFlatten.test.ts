@@ -70,6 +70,21 @@ describe("GLTF Anatomy Flattening & Node Resolution (Review Focus #1 & #2)", () 
     expect(sternum!.meshes.length).toBe(2);
     expect(sternum!.displayName).toBe("Body of sternum");
   });
+
+  it("assigns fallback ManifestOrgan metadata so unmatched muscles remain selectable", () => {
+    const root = new THREE.Group();
+    const muscle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.05), new THREE.MeshStandardMaterial());
+    muscle.name = "(Abdominal part of pectoralis major muscle).l";
+    root.add(muscle);
+
+    const { records } = flattenGltfScene(root, "muscular", []);
+    const rec = Array.from(records.values())[0];
+    expect(rec).toBeDefined();
+    expect(rec.displayName).toBe("Abdominal part of pectoralis major muscle (left)");
+    expect(rec.manifestOrgan).toBeDefined();
+    expect(rec.manifestOrgan!.system).toBe("muscular");
+    expect(rec.manifestOrgan!.name_en).toBe("Abdominal part of pectoralis major muscle (left)");
+  });
 });
 
 describe("Non-Destructive High-Contrast Biological PBR Selection", () => {
