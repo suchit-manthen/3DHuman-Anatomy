@@ -14,9 +14,11 @@ export interface MaterialPool {
   artery: THREE.MeshPhysicalMaterial;
   vein: THREE.MeshPhysicalMaterial;
   brain: THREE.MeshPhysicalMaterial;
+  spinalCord: THREE.MeshPhysicalMaterial;
   meninges: THREE.MeshStandardMaterial;
   nerve: THREE.MeshPhysicalMaterial;
   lung: THREE.MeshPhysicalMaterial;
+  pleura: THREE.MeshPhysicalMaterial;
   airway: THREE.MeshPhysicalMaterial;
   liver: THREE.MeshPhysicalMaterial;
   gallbladder: THREE.MeshPhysicalMaterial;
@@ -166,24 +168,31 @@ export function createMaterialPool(): MaterialPool {
       clearcoatRoughness: 0.28,
     }),
     brain: new THREE.MeshPhysicalMaterial({
-      color: "#dcbaad",
-      roughness: 0.48,
+      color: "#d8b3a5",
+      roughness: 0.46,
       metalness: 0.01,
-      clearcoat: 0.22,
-      clearcoatRoughness: 0.38,
+      clearcoat: 0.24,
+      clearcoatRoughness: 0.36,
       sheen: 0.25,
       sheenColor: new THREE.Color("#f5dfd4"),
     }),
+    spinalCord: new THREE.MeshPhysicalMaterial({
+      color: "#e0d4b7",
+      roughness: 0.46,
+      metalness: 0.01,
+      sheen: 0.26,
+      sheenColor: new THREE.Color("#f6efe2"),
+    }),
     meninges: new THREE.MeshStandardMaterial({
-      color: "#cfc9c2",
-      roughness: 0.54,
+      color: "#c8ccd2",
+      roughness: 0.56,
     }),
     nerve: new THREE.MeshPhysicalMaterial({
-      color: "#dab03a",
-      roughness: 0.42,
+      color: "#c99a26",
+      roughness: 0.44,
       metalness: 0.02,
-      sheen: 0.32,
-      sheenColor: new THREE.Color("#f5df8c"),
+      sheen: 0.28,
+      sheenColor: new THREE.Color("#ebd283"),
     }),
     lung: new THREE.MeshPhysicalMaterial({
       color: "#c78b91",
@@ -191,6 +200,15 @@ export function createMaterialPool(): MaterialPool {
       metalness: 0.01,
       sheen: 0.28,
       sheenColor: new THREE.Color("#ecc0c4"),
+    }),
+    pleura: new THREE.MeshPhysicalMaterial({
+      color: "#dde6ee",
+      roughness: 0.35,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+      side: THREE.FrontSide,
     }),
     airway: new THREE.MeshPhysicalMaterial({
       color: "#c4d1da",
@@ -325,12 +343,16 @@ export function resolveTissueMaterialKey(system: SystemSlug, organ?: ManifestOrg
   }
   if (system === "nervous") {
     if (/dura|arachnoid|pia|mening|tentorium|falx/.test(hay)) return "meninges";
+    if (/spinal cord|anterior horn|posterior horn|lateral horn|cauda equina|filum terminale|central canal/.test(hay)) {
+      return "spinalCord";
+    }
     if (/cerebr|cortex|gyrus|sulcus|cerebell|hippocamp|amygdala|thalam|striat|brain|pons|medulla|midbrain|ventricle|corpus callosum|fornix|putamen|caudate|insula/.test(hay)) {
       return "brain";
     }
     return "nerve";
   }
   if (system === "respiratory") {
+    if (/pleura/.test(hay)) return "pleura";
     if (/lung|lobe|pulmo/.test(hay)) return "lung";
     return "airway";
   }
@@ -354,27 +376,35 @@ export function resolveTissueMaterialKey(system: SystemSlug, organ?: ManifestOrg
 
 /**
  * High-visibility non-destructive selection highlight:
- * Preserves real tissue bump maps and shading while shifting albedo + emissive
- * into luminous amber-gold so even tiny carpals, vertebrae, nerves, or valves
- * pop unmistakably in both Light and Dark clinical modes.
+ * - Warm amber-gold for bones, muscles, vessels, and organs.
+ * - Complementary clinical cyan-blue for nervous system structures so selected
+ *   yellow/ochre nerves pop unmistakably against unselected neighboring nerves.
  */
 export function getSelectionHighlightMaterial(
   baseMat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial,
   cache: Map<string, THREE.Material>,
   clippingPlanes: THREE.Plane[],
-  isHover = false
+  isHover = false,
+  useCyanHighlight = false
 ): THREE.MeshStandardMaterial {
-  const key = `sel_gold_${baseMat.uuid}_${isHover ? "hov" : "sel"}_${clippingPlanes.length}`;
+  const key = `sel_${useCyanHighlight ? "cyan" : "gold"}_${baseMat.uuid}_${isHover ? "hov" : "sel"}_${clippingPlanes.length}`;
   const existing = cache.get(key) as THREE.MeshStandardMaterial | undefined;
   if (existing) {
     existing.clippingPlanes = clippingPlanes;
     return existing;
   }
   const clone = baseMat.clone();
-  const tint = new THREE.Color(isHover ? "#ffe07d" : "#ffc233");
-  clone.color = baseMat.color.clone().lerp(tint, isHover ? 0.34 : 0.62);
-  clone.emissive = new THREE.Color(isHover ? "#ffbd2e" : "#ffb81c");
-  clone.emissiveIntensity = isHover ? 0.44 : 0.92;
+  if (useCyanHighlight) {
+    const tint = new THREE.Color(isHover ? "#63dcf7" : "#00c2f0");
+    clone.color = baseMat.color.clone().lerp(tint, isHover ? 0.45 : 0.74);
+    clone.emissive = new THREE.Color(isHover ? "#00aedc" : "#009fd4");
+    clone.emissiveIntensity = isHover ? 0.52 : 1.05;
+  } else {
+    const tint = new THREE.Color(isHover ? "#ffe07d" : "#ffc233");
+    clone.color = baseMat.color.clone().lerp(tint, isHover ? 0.34 : 0.62);
+    clone.emissive = new THREE.Color(isHover ? "#ffbd2e" : "#ffb81c");
+    clone.emissiveIntensity = isHover ? 0.44 : 0.92;
+  }
   clone.roughness = Math.min(clone.roughness, 0.38);
   clone.transparent = false;
   clone.opacity = 1;

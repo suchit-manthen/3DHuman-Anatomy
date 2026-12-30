@@ -19,9 +19,15 @@ interface Props {
   selectedMeshes: THREE.Mesh[];
   isMobile: boolean;
   isInteracting?: boolean;
+  selectionIsNerve?: boolean;
 }
 
-export function PostProcessingEffects({ selectedMeshes, isMobile, isInteracting = false }: Props) {
+export function PostProcessingEffects({
+  selectedMeshes,
+  isMobile,
+  isInteracting = false,
+  selectionIsNerve = false,
+}: Props) {
   const quality = useAnatomyStore((s) => s.quality);
   const theme = useAnatomyStore((s) => s.theme);
   const activeProcessId = useAnatomyStore((s) => s.activeProcessId);
@@ -31,8 +37,12 @@ export function PostProcessingEffects({ selectedMeshes, isMobile, isInteracting 
     typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
   const processDeck = activeProcessId ? SYSTEM_PROCESSES.find((d) => d.id === activeProcessId) : null;
-  const edgeHex = processDeck ? parseInt(processDeck.accentHex.slice(1), 16) : 0xffc233;
-  const hiddenHex = processDeck ? edgeHex : 0xff8800;
+  const edgeHex = processDeck
+    ? parseInt(processDeck.accentHex.slice(1), 16)
+    : selectionIsNerve
+      ? 0x00c8ff
+      : 0xffc233;
+  const hiddenHex = processDeck ? edgeHex : selectionIsNerve ? 0x0088cc : 0xff8800;
 
   // Pause heavy ambient occlusion while actively dragging/zooming for silky 60-120fps orbit
   const enableAo = !isInteracting;

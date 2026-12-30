@@ -614,13 +614,13 @@ function RealAnatomyScene({
             mesh.material = getProcessHighlightMaterial(baseMat, activeProcessDeck.accentHex, variantMatCache.current, activePlanes);
             nextOutlineMeshes.push(mesh);
           } else if (isSelected && !deepDiveOpen && !activeProcessId) {
-            mesh.material = getSelectionHighlightMaterial(baseMat, variantMatCache.current, activePlanes, false);
+            mesh.material = getSelectionHighlightMaterial(baseMat, variantMatCache.current, activePlanes, false, sys === "nervous");
             nextOutlineMeshes.push(mesh);
           } else if (isSelected && deepDiveOpen) {
             mesh.material = baseMat;
             nextOutlineMeshes.push(mesh);
           } else if (isHover) {
-            mesh.material = getSelectionHighlightMaterial(baseMat, variantMatCache.current, activePlanes, true);
+            mesh.material = getSelectionHighlightMaterial(baseMat, variantMatCache.current, activePlanes, true, sys === "nervous");
           } else if (ghosted) {
             // Cool muted slate X-ray silhouette — zero blinding white fog!
             mesh.material = getGhostMaterial(isDark, isBoneContext, variantMatCache.current, activePlanes);
@@ -1083,7 +1083,12 @@ function RealAnatomyScene({
       />
 
       {!deepDiveOpen && <OrientationGizmo isMobile={isMobile} onSelectDirection={handleGizmoDirection} />}
-      <PostProcessingEffects selectedMeshes={selectedMeshes} isMobile={isMobile} isInteracting={isInteracting} />
+      <PostProcessingEffects
+        selectedMeshes={selectedMeshes}
+        isMobile={isMobile}
+        isInteracting={isInteracting}
+        selectionIsNerve={!activeProcessId && selectedMeshes.some((m) => m.userData?.system === "nervous")}
+      />
     </>
   );
 }

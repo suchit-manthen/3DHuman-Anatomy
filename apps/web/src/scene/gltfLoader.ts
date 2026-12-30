@@ -76,6 +76,28 @@ function inferVesselKind(system: SystemSlug, matKey: MaterialKey): "artery" | "v
   return "artery";
 }
 
+const NERVOUS_KEEP_RE =
+  /\b(nerve|nerves|plexus|ganglion|ganglia|cord|branch|ramus|root|tract|nucleus|sulcus|gyrus|brain|cerebr|cerebell|pons|medulla|midbrain|thalam|hypo|ventric|mening|dura|pia|arachnoid|optic|retina|cochlea|vestib|olfact)\b/i;
+
+const NERVOUS_DROP_WORDS =
+  "muscle|muscles|tendon|tendons|aponeurosis|bursa|bursae|retinaculum|sheath|linea alba|fascia|ligament|iliotibial tract|common tendinous ring|pectoralis|deltoid|sartorius|biceps|triceps|quadriceps|rectus|gluteus|orbicularis|gastrocnemius|soleus|tibialis|fibularis|masseter|temporalis|frontalis|platysma|bucinator|buccinator|trapezius|latissimus|sternocleido|brachioradialis|pronator|supinator|flexor|extensor|adductor|abductor|opponens|gracilis|popliteus|plantaris|piriformis|gemellus|obturator|pectineus|iliacus|psoas|coracobrach|anconeus|rhomboid|levator|serratus|splenius|spinalis|longissim|iliocost|multifid|rotator|diaphragm|pyramidalis|risorius|mentalis|nasalis|procerus|corrugator|zygomatic|depressor|lumbrical|interosse|scalen|omohyoid|sternohyoid|sternothyroid|thyrohyoid|mylohyoid|geniohyoid|stylohyoid|digastric|hyogloss|geniogloss|pterygoid|intercostal|semimembranosus|semitendinosus|vastus|subscapularis|supraspinatus|infraspinatus|teres|coccygeus|iliococcygeus|pubococcygeus|cricoarytenoid|cricothyroid|thyroarytenoid|interspinales|intertransversarii|obliquus";
+
+// Allow optional dot-deleted Three.js laterality suffixes (e.g. "muscle.r" -> "muscler",
+// "gastrocnemius.l" -> "gastrocnemiusl", "masseter.r" -> "masseterr").
+const NERVOUS_DROP_RE = new RegExp(`\\b(${NERVOUS_DROP_WORDS})(?:ol|or|el|er|l|r)?\\b`, "i");
+
+/**
+ * Upstream Z-Anatomy nervous_male.glb bundles ~280 muscle/tendon/ligament shells
+ * alongside the 580 true CNS/PNS/sensory structures. Filtering them out prevents
+ * a solid yellow muscular shell from burying the actual nerves, brain, and spinal cord.
+ */
+export function isMisbundledNervousMesh(system: SystemSlug, rawName: string): boolean {
+  if (system !== "nervous") return false;
+  const normalized = rawName.replace(/[_.()]+/g, " ").replace(/\s+/g, " ").trim();
+  if (NERVOUS_KEEP_RE.test(normalized)) return false;
+  return NERVOUS_DROP_RE.test(normalized);
+}
+
 /**
  * Flattens a parsed glTF scene into a single flat THREE.Group while preserving
  * exact world transforms (plus optional composite registration scale/offset)
@@ -156,6 +178,14 @@ export function flattenGltfScene(
     const displayName = organ?.name_en || formatFallbackOrganName(rawName);
     const resolvedOrgan =
       organ ?? createFallbackManifestOrgan(organId, displayName, resolvedSystem, mesh.name || rawName);
+
+    // Skip mis-bundled muscle/tendon shells inside Z-Anatomy nervous_male.glb
+    if (isMisbundledNervousMesh(system, `${rawName} ${mesh.name || ""}`)) {
+      mesh.geometry?.dispose();
+      if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
+      else mesh.material?.dispose();
+      continue;
+    }
 
     // Skip male pelvis/spine/sex-specific structures when composing Option-B Female shared bundles
     if (

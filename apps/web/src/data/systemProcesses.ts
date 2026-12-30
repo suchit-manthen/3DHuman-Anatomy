@@ -394,7 +394,7 @@ export const SYSTEM_PROCESSES: SystemProcessDeck[] = [
     title: "Nervous System — How Signals Travel Body-Wide",
     shortTitle: "Nervous",
     system: "nervous",
-    accentHex: "#C59F36",
+    accentHex: "#0B93C4",
     subtitle: "Trace a voluntary motor command from the cerebral cortex through brainstem and spinal cord to peripheral muscles.",
     slides: [
       {

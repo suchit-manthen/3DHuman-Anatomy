@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { flattenGltfScene, normalizeNodeKey } from "../scene/gltfLoader";
+import { flattenGltfScene, isMisbundledNervousMesh, normalizeNodeKey } from "../scene/gltfLoader";
 import {
   createMaterialPool,
   getGhostMaterial,
@@ -127,5 +127,34 @@ describe("Non-Destructive High-Contrast Biological PBR Selection", () => {
     expect(proc.emissiveIntensity).toBeGreaterThan(0.15);
     expect(proc.depthWrite).toBe(true);
     pool.dispose();
+  });
+
+  it("highlights nervous structures in complementary cyan instead of yellow-on-yellow and separates spinal cord", () => {
+    expect(resolveTissueMaterialKey("nervous", undefined, "Anterior horn of spinal cord")).toBe("spinalCord");
+    expect(resolveTissueMaterialKey("nervous", undefined, "Precentral gyrus (left)")).toBe("brain");
+    expect(resolveTissueMaterialKey("nervous", undefined, "Dura mater")).toBe("meninges");
+    expect(resolveTissueMaterialKey("nervous", undefined, "Sciatic nerve (right)")).toBe("nerve");
+
+    const pool = createMaterialPool();
+    const nerveSel = getSelectionHighlightMaterial(pool.nerve, new Map(), [], false, true);
+    expect(nerveSel.emissive.b).toBeGreaterThan(nerveSel.emissive.r);
+    expect(nerveSel.color.b).toBeGreaterThan(nerveSel.color.r);
+    pool.dispose();
+  });
+
+  it("filters mis-bundled muscles from nervous_male.glb while keeping real nerves that name muscles", () => {
+    expect(isMisbundledNervousMesh("nervous", "(Abdominal part of pectoralis major muscle).l")).toBe(true);
+    expect(isMisbundledNervousMesh("nervous", "Abdominal_part_of_pectoralis_major_muscle_l")).toBe(true);
+    expect(isMisbundledNervousMesh("nervous", "Brachioradialis_muscler")).toBe(true);
+    expect(isMisbundledNervousMesh("nervous", "Lateral_head_of_gastrocnemiusl")).toBe(true);
+    expect(isMisbundledNervousMesh("nervous", "Deep_part_of_masseterr")).toBe(true);
+    expect(isMisbundledNervousMesh("nervous", "Temporalis_musclel")).toBe(true);
+    expect(isMisbundledNervousMesh("nervous", "Calcaneal_tendonl")).toBe(true);
+
+    expect(isMisbundledNervousMesh("nervous", "Nerve_to_mylohyoid_musclel")).toBe(false);
+    expect(isMisbundledNervousMesh("nervous", "Lateral pectoral nerve.r")).toBe(false);
+    expect(isMisbundledNervousMesh("nervous", "Sciatic nerve.r")).toBe(false);
+    expect(isMisbundledNervousMesh("nervous", "Precentral gyrus.l")).toBe(false);
+    expect(isMisbundledNervousMesh("muscular", "Deltoid muscle.r")).toBe(false);
   });
 });
