@@ -16,6 +16,9 @@ import {
 import {
   createMaterialPool,
   getSelectionHighlightMaterial,
+  getSpotlightGhostMaterial,
+  getSpotlightGrade,
+  getSpotlightHighlightMaterial,
   getStudyRoleHex,
   getStudyRoleMaterial,
   preserveWorldSpaceDetail,
@@ -277,6 +280,53 @@ describe("Procedural world-space tissue shaders & Light/Dark contrast", () => {
       expect(ratio(arteryHex, "#141b25")).toBeGreaterThanOrEqual(3.0);
       expect(ratio(veinHex, "#eef1f5")).toBeGreaterThanOrEqual(4.0);
       expect(ratio(veinHex, "#141b25")).toBeGreaterThanOrEqual(3.2);
+    } finally {
+      pool.dispose();
+    }
+  });
+
+  it("provides color-graded Auto-Spotlight highlight and barely-visible ghost materials in both Light and Dark mode", () => {
+    const relLum = (hex: string) => {
+      const c = new THREE.Color(hex);
+      return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    };
+    const ratio = (a: string, b: string) => {
+      const l1 = relLum(a);
+      const l2 = relLum(b);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+
+    const families = ["default", "nerve", "vein"] as const;
+    const pool = createMaterialPool();
+    const cache = new Map<string, THREE.Material>();
+    try {
+      for (const fam of families) {
+        const light = getSpotlightGrade(false, fam);
+        const dark = getSpotlightGrade(true, fam);
+        expect(ratio(light.color, "#eef1f5"), `Light spotlight contrast for ${fam}`).toBeGreaterThanOrEqual(3.5);
+        expect(ratio(dark.color, "#141b25"), `Dark spotlight contrast for ${fam}`).toBeGreaterThanOrEqual(7.0);
+
+        const lightMat = getSpotlightHighlightMaterial(pool.bone, false, fam, cache, []);
+        const darkMat = getSpotlightHighlightMaterial(pool.bone, true, fam, cache, []);
+        expect(lightMat.transparent).toBe(false);
+        expect(lightMat.depthWrite).toBe(true);
+        expect(lightMat.emissiveIntensity).toBeGreaterThanOrEqual(0.85);
+        expect(darkMat.emissiveIntensity).toBeGreaterThanOrEqual(1.2);
+        expect(lightMat.customProgramCacheKey()).not.toBe(darkMat.customProgramCacheKey());
+      }
+
+      const softGhostLight = getSpotlightGhostMaterial(false, false, cache, []);
+      const boneGhostLight = getSpotlightGhostMaterial(false, true, cache, []);
+      const softGhostDark = getSpotlightGhostMaterial(true, false, cache, []);
+      const boneGhostDark = getSpotlightGhostMaterial(true, true, cache, []);
+      for (const g of [softGhostLight, boneGhostLight, softGhostDark, boneGhostDark]) {
+        expect(g.transparent).toBe(true);
+        expect(g.depthWrite).toBe(false);
+        expect(g.opacity).toBeLessThanOrEqual(0.1);
+      }
+      expect(boneGhostLight.opacity).toBeGreaterThan(softGhostLight.opacity);
+      expect(boneGhostDark.opacity).toBeGreaterThan(softGhostDark.opacity);
+      cache.forEach((m) => m.dispose());
     } finally {
       pool.dispose();
     }

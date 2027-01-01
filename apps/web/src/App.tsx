@@ -194,6 +194,8 @@ export function App() {
           st.backToSyllabus();
         } else if (st.studyOpen) {
           st.closeStudy();
+        } else if (st.selectedOrganId && !st.deepDiveOpen && !st.quizAwaitingPin) {
+          st.selectOrgan(null, null, false);
         }
       } else if (e.key.toLowerCase() === "r") {
         resetScene();

@@ -319,18 +319,20 @@ export function applyWorldSpaceAnatomicalDetail(
             vec3 r1 = cross(dPosY, normal);
             vec3 r2 = cross(normal, dPosX);
             float det = dot(dPosX, r1);
-            if (abs(det) > 1e-10) {
+            float lenX = length(dPosX);
+            float lenY = length(dPosY);
+            float pixelSpan = max(lenX, lenY);
+            float detailFade = 1.0 - smoothstep(0.0025, 0.012, pixelSpan);
+            if (abs(det) > 1e-10 && detailFade > 0.001) {
               float dHx = dFdx(anatTissueHeight);
               float dHy = dFdy(anatTissueHeight);
               vec3 surfGrad = sign(det) * (dHx * r1 + dHy * r2);
-              normal = normalize(abs(det) * normal - surfGrad * (uDetailStrength * uNormalPerturbScale));
+              normal = normalize(abs(det) * normal - surfGrad * (uDetailStrength * uNormalPerturbScale * detailFade));
             }
-            if (uCavityStrength > 0.001) {
-              float lenX = length(dPosX);
-              float lenY = length(dPosY);
+            if (uCavityStrength > 0.001 && detailFade > 0.001) {
               float curvX = lenX > 1e-5 ? dot(dFdx(normal), dPosX) / (lenX + 0.008) : 0.0;
               float curvY = lenY > 1e-5 ? dot(dFdy(normal), dPosY) / (lenY + 0.008) : 0.0;
-              anatCavity = clamp((curvX + curvY) * uCavityStrength, -0.14, 0.28);
+              anatCavity = clamp((curvX + curvY) * uCavityStrength * detailFade, -0.14, 0.28);
             }
           }
           `
@@ -1118,6 +1120,169 @@ export function getSelectionHighlightMaterial(
   return clone;
 }
 
+export type SpotlightFamily = "default" | "nerve" | "vein";
+
+interface SpotlightGradeSpec {
+  color: string;
+  emissive: string;
+  rim: string;
+  emissiveIntensity: number;
+  edgeHex: number;
+  hiddenEdgeHex: number;
+}
+
+/**
+ * Perceptually color-graded selection spotlight palette (verified against WCAG
+ * luminance contrast and human-anatomy hue occupancy):
+ * - Light Mode (#e8ecf0): Radiant Clinical Magenta (#d4006a, 4.41:1) sits in the
+ *   empty hue gap of human anatomy (zero clash with red arteries, blue veins,
+ *   yellow nerves, ivory bone, or teal UI). Nerves use deep Electric Cobalt-Cyan.
+ * - Dark Mode (#141b25): Luminous Electric Cyan (#00e5ff, 11.25:1) achieves peak
+ *   photopic conspicuity on dark slate. Veins flip to Solar Amber (#ffaa00, 9.07:1).
+ */
+const SPOTLIGHT_GRADE: Record<"light" | "dark", Record<SpotlightFamily, SpotlightGradeSpec>> = {
+  light: {
+    default: {
+      color: "#e60073",
+      emissive: "#cc0066",
+      rim: "#ff5ca8",
+      emissiveIntensity: 0.92,
+      edgeHex: 0xd4006a,
+      hiddenEdgeHex: 0xff2e93,
+    },
+    nerve: {
+      color: "#0078d4",
+      emissive: "#005fa8",
+      rim: "#38bdf8",
+      emissiveIntensity: 0.96,
+      edgeHex: 0x0066c0,
+      hiddenEdgeHex: 0x00a8f0,
+    },
+    vein: {
+      color: "#d4006a",
+      emissive: "#b8005b",
+      rim: "#ff5ca8",
+      emissiveIntensity: 0.92,
+      edgeHex: 0xd4006a,
+      hiddenEdgeHex: 0xff2e93,
+    },
+  },
+  dark: {
+    default: {
+      color: "#00e5ff",
+      emissive: "#00c8ff",
+      rim: "#99f6ff",
+      emissiveIntensity: 1.32,
+      edgeHex: 0x00e5ff,
+      hiddenEdgeHex: 0x0099cc,
+    },
+    nerve: {
+      color: "#00e5ff",
+      emissive: "#00d4ff",
+      rim: "#a5f3fc",
+      emissiveIntensity: 1.38,
+      edgeHex: 0x00e5ff,
+      hiddenEdgeHex: 0x00a3cc,
+    },
+    vein: {
+      color: "#ffaa00",
+      emissive: "#ff8800",
+      rim: "#ffe082",
+      emissiveIntensity: 1.28,
+      edgeHex: 0xffb300,
+      hiddenEdgeHex: 0xd97706,
+    },
+  },
+};
+
+export function getSpotlightGrade(isDark: boolean, family: SpotlightFamily = "default"): SpotlightGradeSpec {
+  return SPOTLIGHT_GRADE[isDark ? "dark" : "light"][family];
+}
+
+/**
+ * Bright, self-luminous color-graded spotlight material for the currently
+ * selected organ in Atlas mode (Ctrl+K, tree click, 3D click, links).
+ * Paired with barely-visible ghosted surroundings so even tiny 2 mm glands,
+ * distal veins, or deep carpal bones are immediately unmistakable on both
+ * desktop (with Outline) and mobile/Lite mode (without Outline).
+ */
+export function getSpotlightHighlightMaterial(
+  baseMat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial,
+  isDark: boolean,
+  family: SpotlightFamily,
+  cache: Map<string, THREE.Material>,
+  clippingPlanes: THREE.Plane[]
+): THREE.MeshStandardMaterial {
+  const key = `spot_${isDark ? "d" : "l"}_${family}_${baseMat.uuid}_${clippingPlanes.length}`;
+  const existing = cache.get(key) as THREE.MeshStandardMaterial | undefined;
+  if (existing) {
+    existing.clippingPlanes = clippingPlanes;
+    return existing;
+  }
+  const spec = getSpotlightGrade(isDark, family);
+  const clone = baseMat.clone();
+  const targetColor = new THREE.Color(spec.color);
+  clone.color = baseMat.color.clone().lerp(targetColor, 0.84);
+  clone.emissive = new THREE.Color(spec.emissive);
+  clone.emissiveIntensity = spec.emissiveIntensity;
+  clone.roughness = 0.24;
+  if (clone instanceof THREE.MeshPhysicalMaterial) {
+    clone.clearcoat = 0.65;
+    clone.clearcoatRoughness = 0.16;
+  }
+  clone.transparent = false;
+  clone.opacity = 1;
+  clone.depthWrite = true;
+  clone.clippingPlanes = clippingPlanes;
+  applyWorldSpaceAnatomicalDetail(clone, `spot_${isDark ? "d" : "l"}_${family}`, {
+    profile: family === "nerve" ? "nerve" : family === "vein" ? "vascular" : "cardiac",
+    fiberScale: 190.0,
+    detailStrength: 0.08,
+    subsurfaceHex: spec.rim,
+    subsurfaceStrength: isDark ? 0.55 : 0.32,
+    rimPower: 1.75,
+  });
+  cache.set(key, clone);
+  return clone;
+}
+
+/**
+ * Barely-visible neutral X-ray context silhouette applied to every unselected
+ * structure while Atlas auto-spotlight is active. Keeps faint spatial body
+ * orientation (slightly firmer on bones) without obscuring even tiny deep parts.
+ */
+export function getSpotlightGhostMaterial(
+  isDark: boolean,
+  isBoneContext: boolean,
+  cache: Map<string, THREE.Material>,
+  clippingPlanes: THREE.Plane[]
+): THREE.MeshStandardMaterial {
+  const key = `spot_ghost_${isDark ? "d" : "l"}_${isBoneContext ? "b" : "o"}_${clippingPlanes.length}`;
+  const existing = cache.get(key) as THREE.MeshStandardMaterial | undefined;
+  if (existing) {
+    existing.clippingPlanes = clippingPlanes;
+    return existing;
+  }
+  const mat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(
+      isDark
+        ? isBoneContext ? "#7b90a8" : "#5e7288"
+        : isBoneContext ? "#4a5c6e" : "#5a6878"
+    ),
+    roughness: 0.94,
+    metalness: 0.0,
+    transparent: true,
+    opacity: isDark
+      ? isBoneContext ? 0.085 : 0.05
+      : isBoneContext ? 0.07 : 0.04,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    clippingPlanes,
+  });
+  cache.set(key, mat);
+  return mat;
+}
+
 /**
  * Muted cool-slate X-ray ghost material used for surrounding context anatomy in
  * Process Slideshows. Avoids cloning bright ivory bone with high clearcoat, which
@@ -1268,6 +1433,55 @@ function applyAnatomicalFresnelGlass(
     );
   };
   mat.customProgramCacheKey = () => `anat_fresnel_v2_${centerOpacity}_${rimOpacity}_${rimHex}`;
+}
+
+/**
+ * Tissue-tinted Fresnel anatomical glass for HD Deep Dive outer capsules/shells
+ * (e.g. crystal-clear optical cornea/sclera/humors, delicate emerald lymph-node
+ * capsule, serosal kidney/liver capsule) so internal sub-structures shine crisply.
+ */
+export function getTranslucentShellMaterial(
+  baseMat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial,
+  isDark: boolean,
+  cache: Map<string, THREE.Material>,
+  clippingPlanes: THREE.Plane[]
+): THREE.MeshPhysicalMaterial {
+  const key = `hd_shell_${baseMat.uuid}_${isDark ? "d" : "l"}_${clippingPlanes.length}`;
+  const existing = cache.get(key) as THREE.MeshPhysicalMaterial | undefined;
+  if (existing) {
+    existing.clippingPlanes = clippingPlanes;
+    return existing;
+  }
+
+  const baseCol = baseMat.color.clone();
+  const tintCol = isDark ? baseCol.clone().lerp(new THREE.Color("#dbeafe"), 0.22) : baseCol.clone().multiplyScalar(0.86);
+  const rimCol = isDark ? baseCol.clone().lerp(new THREE.Color("#ffffff"), 0.35) : baseCol.clone().multiplyScalar(0.68);
+  const rimHex = `#${rimCol.getHexString()}`;
+
+  const glass = new THREE.MeshPhysicalMaterial({
+    color: tintCol,
+    emissive: baseCol.clone().multiplyScalar(isDark ? 0.24 : 0.08),
+    emissiveIntensity: isDark ? 0.22 : 0.1,
+    roughness: 0.22,
+    metalness: 0.01,
+    clearcoat: 0.82,
+    clearcoatRoughness: 0.15,
+    sheen: 0.45,
+    sheenColor: rimCol,
+    transparent: true,
+    opacity: 0.2,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    clippingPlanes,
+  });
+  applyAnatomicalFresnelGlass(
+    glass,
+    isDark ? 0.09 : 0.08,
+    isDark ? 0.44 : 0.4,
+    rimHex
+  );
+  cache.set(key, glass);
+  return glass;
 }
 
 /**

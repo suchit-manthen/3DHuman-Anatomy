@@ -20,9 +20,13 @@ import {
   getGhostMaterial,
   getProcessHighlightMaterial,
   getSelectionHighlightMaterial,
+  getSpotlightGhostMaterial,
+  getSpotlightHighlightMaterial,
   getStudyRoleHex,
   getStudyRoleMaterial,
+  getTranslucentShellMaterial,
   preserveWorldSpaceDetail,
+  type SpotlightFamily,
 } from "./materials";
 import {
   DEFAULT_PAN_BOUNDS,
@@ -1087,7 +1091,7 @@ function RealAnatomyScene({
               rec.system === "nervous"
             );
           } else if (isShell && hdDeepDiveState.translucentShells) {
-            mesh.material = getStudyRoleMaterial(baseMat, "context", isDark, variantMatCache.current, activePlanes, false);
+            mesh.material = getTranslucentShellMaterial(baseMat, isDark, variantMatCache.current, activePlanes);
           } else {
             mesh.material = baseMat;
           }
@@ -1191,8 +1195,24 @@ function RealAnatomyScene({
         const isTarget = qTargetSet.has(rec.organId);
         const isHover = !quizAwaitingPin && !deepDiveOpen && !activeProcessId && rec.organId === hoveredKey && !isSelected;
 
+        // Auto-Spotlight: whenever any organ is selected in Atlas mode (Ctrl+K, tree, 3D click, link),
+        // dim every other structure to a barely-visible X-ray silhouette and spotlight the selection
+        // with a bright, theme-graded complementary hue so even tiny parts pop instantly!
+        const autoSpotlightActive =
+          Boolean(selectedOrganId) &&
+          !deepDiveOpen &&
+          !activeProcessId &&
+          !inStudyMode &&
+          !quizAwaitingPin &&
+          qTargetSet.size === 0 &&
+          qCorrectSet.size === 0 &&
+          !quizWrongId;
+
         const ghosted = hasIso && ghostOthers && !isoSet.has(rec.organId) && !isProcessHighlighted;
+        const spotlightGhosted = autoSpotlightActive && !isSelected;
         const finalAlpha = ghosted ? 0.12 : sysAlpha;
+        const spotFamily: SpotlightFamily =
+          sys === "nervous" ? "nerve" : rec.baseMaterialKey === "vein" ? "vein" : "default";
 
         for (const mesh of rec.meshes) {
           mesh.visible = visible;
@@ -1209,13 +1229,18 @@ function RealAnatomyScene({
             mesh.material = getProcessHighlightMaterial(baseMat, activeProcessDeck.accentHex, variantMatCache.current, activePlanes);
             nextOutlineMeshes.push(mesh);
           } else if (isSelected && !deepDiveOpen && !activeProcessId) {
-            mesh.material = getSelectionHighlightMaterial(baseMat, variantMatCache.current, activePlanes, false, sys === "nervous");
+            mesh.material = autoSpotlightActive
+              ? getSpotlightHighlightMaterial(baseMat, isDark, spotFamily, variantMatCache.current, activePlanes)
+              : getSelectionHighlightMaterial(baseMat, variantMatCache.current, activePlanes, false, sys === "nervous");
             nextOutlineMeshes.push(mesh);
           } else if (isSelected && deepDiveOpen) {
             mesh.material = baseMat;
             nextOutlineMeshes.push(mesh);
           } else if (isHover) {
             mesh.material = getSelectionHighlightMaterial(baseMat, variantMatCache.current, activePlanes, true, sys === "nervous");
+          } else if (spotlightGhosted) {
+            // Barely-visible neutral silhouette so tiny/deep selected parts stand out unmistakably
+            mesh.material = getSpotlightGhostMaterial(isDark, isBoneContext, variantMatCache.current, activePlanes);
           } else if (ghosted) {
             // Cool muted slate X-ray silhouette — zero blinding white fog!
             mesh.material = getGhostMaterial(isDark, isBoneContext, variantMatCache.current, activePlanes);
@@ -1811,6 +1836,23 @@ function RealAnatomyScene({
         isInteracting={isInteracting}
         studyMode={Boolean(studyTopicId)}
         studyHasLesion={Object.values(studyRoles).includes("lesion")}
+        spotlightActive={
+          Boolean(selectedOrganId) &&
+          !deepDiveOpen &&
+          !activeProcessId &&
+          !studyTopicId &&
+          !quizAwaitingPin &&
+          quizHighlightIds.length === 0 &&
+          quizCorrectIds.length === 0 &&
+          !quizWrongId
+        }
+        spotlightFamily={
+          selectedMeshes.some((m) => m.userData?.system === "nervous")
+            ? "nerve"
+            : selectedOrganId && allRecords.get(selectedOrganId)?.baseMaterialKey === "vein"
+              ? "vein"
+              : "default"
+        }
         selectionIsNerve={!activeProcessId && !studyTopicId && selectedMeshes.some((m) => m.userData?.system === "nervous")}
       />
     </>
