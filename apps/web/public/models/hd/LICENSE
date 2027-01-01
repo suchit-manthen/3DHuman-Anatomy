@@ -1,0 +1,26 @@
+Standalone HD Reference Organs — Creative Commons Attribution 4.0 (CC BY 4.0)
+================================================================================
+
+Every GLB file in this directory (`apps/web/public/models/hd/*.glb`) and
+`hd_manifest.json` is adapted from official NIH Human Reference Atlas (HuBMAP
+Consortium) v1.x 3D Reference Organ digital objects:
+
+    https://humanatlas.io/
+    https://cdn.humanatlas.io/digital-objects/ref-organ/
+
+All source objects are licensed under:
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+    https://creativecommons.org/licenses/by/4.0/
+
+Adaptations performed by `pipeline/scripts/build_hd_organs.mjs`:
+- Unused materials, textures, and UV sets dropped in favor of runtime PBR shaders.
+- Missing vertex normals verified/computed (0 missing across all 27 bundles).
+- Lossless Draco edgebreaker compression (14-bit position, 10-bit normal)
+  preserving 100% of sub-structure nodes, names, and ontology extras.
+
+Strict License Separation:
+- Do NOT merge these CC BY 4.0 assets into `public/models/male/*.glb`
+  (CC BY-SA 4.0). They are stored separately as mere runtime aggregation.
+
+Individual digital object references, triangle counts, and credits are recorded
+in `hd_manifest.json`.

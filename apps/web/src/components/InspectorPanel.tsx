@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   BookmarkPlus,
+  BookOpen,
   Crosshair,
   EyeOff,
   Flag,
@@ -18,6 +19,7 @@ import { getAnatomicalSize } from "../data/anatomicalSizes";
 import { CONCEPT_MAP } from "../data/concepts";
 import { getMuscleAttachment } from "../data/muscleAttachments";
 import { getMuscleInnervation, isLikelyMuscleStructure } from "../data/muscleInnervation";
+import { findStudyTopicForOrgan } from "../data/syllabus";
 import { MICRO_INSETS, SYSTEM_MAP } from "../data/systems";
 import { useAnatomyStore } from "../store/useAnatomyStore";
 import { addConceptToDeck } from "../utils/fsrs";
@@ -46,6 +48,7 @@ export function InspectorPanel({ onAddedToFsrs }: Props) {
   const isolateKey = useAnatomyStore((s) => s.isolateKey);
   const setActiveInset = useAnatomyStore((s) => s.setActiveInset);
   const enterDeepDive = useAnatomyStore((s) => s.enterDeepDive);
+  const openStudyTopic = useAnatomyStore((s) => s.openStudyTopic);
 
   if (!selectedOrganId || !selectedInfo) {
     return (
@@ -66,6 +69,7 @@ export function InspectorPanel({ onAddedToFsrs }: Props) {
   const muscleAttachment = getMuscleAttachment(selectedInfo);
   const muscleInnervation = getMuscleInnervation(selectedInfo);
   const showInnervationCard = Boolean(muscleInnervation) || isLikelyMuscleStructure(selectedInfo);
+  const matchingStudyTopic = findStudyTopicForOrgan(selectedOrganId);
 
   const handleReport = async () => {
     if (!reportText.trim()) return;
@@ -221,6 +225,25 @@ export function InspectorPanel({ onAddedToFsrs }: Props) {
           Deep Dive Study View
           <ArrowRight className="h-3.5 w-3.5" />
         </button>
+
+        {matchingStudyTopic && (
+          <button
+            type="button"
+            onClick={() => openStudyTopic(matchingStudyTopic.id)}
+            className="mt-1.5 flex w-full items-center justify-between gap-1.5 rounded-md border px-2.5 py-1.5 text-left text-[11.5px] font-semibold transition-colors hover:border-[var(--accent)]"
+            style={{
+              borderColor: "var(--border-strong)",
+              background: "var(--accent-tint)",
+              color: "var(--accent)",
+            }}
+          >
+            <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+              <BookOpen className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">MBBS Lesson: {matchingStudyTopic.title}</span>
+            </span>
+            <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+          </button>
+        )}
       </div>
 
       {/* Tabs */}

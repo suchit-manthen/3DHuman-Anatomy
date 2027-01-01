@@ -166,3 +166,188 @@ export function applyCursorZoomStep(
   camera.updateMatrixWorld();
   return factor;
 }
+
+export interface TouchPoint2D {
+  x: number;
+  y: number;
+}
+
+export interface PinchMetrics {
+  midX: number;
+  midY: number;
+  distance: number;
+}
+
+/**
+ * Computes midpoint (the touch equivalent of a desktop cursor) and span distance
+ * between two active fingers during a mobile/tablet pinch gesture.
+ */
+export function computePinchMetrics(p1: TouchPoint2D, p2: TouchPoint2D): PinchMetrics {
+  return {
+    midX: (p1.x + p2.x) * 0.5,
+    midY: (p1.y + p2.y) * 0.5,
+    distance: Math.hypot(p2.x - p1.x, p2.y - p1.y),
+  };
+}
+
+/**
+ * Converts a two-finger span ratio into a symmetric multiplicative zoom factor:
+ * spreading fingers apart (nextDist > prevDist) yields factor < 1 (zoom IN),
+ * pinching fingers together yields factor > 1 (zoom OUT).
+ */
+export function pinchDistanceRatioToZoomFactor(prevDist: number, nextDist: number): number {
+  if (!Number.isFinite(prevDist) || !Number.isFinite(nextDist) || prevDist < 8 || nextDist < 8) {
+    return 1;
+  }
+  if (Math.abs(nextDist - prevDist) < 0.25) {
+    return 1;
+  }
+  const raw = prevDist / nextDist;
+  return Math.max(0.65, Math.min(1.55, raw));
+}
+
+const _panRight = new THREE.Vector3();
+const _panUp = new THREE.Vector3();
+const _panShift = new THREE.Vector3();
+const _panForward = new THREE.Vector3();
+const _toAnchor = new THREE.Vector3();
+
+/**
+ * Translates camera + orbit target in screen space so the anchored 3D point
+ * tracks a moving two-finger midpoint 1:1 in CSS pixels.
+ */
+export function applyPinchPanStep(
+  camera: THREE.Camera,
+  target: THREE.Vector3,
+  anchor: THREE.Vector3,
+  dxPx: number,
+  dyPx: number,
+  viewportHeight: number,
+  opts: { targetBounds?: PanBounds } = {}
+): void {
+  if (viewportHeight <= 0 || (!Number.isFinite(dxPx) && !Number.isFinite(dyPx))) return;
+  if (Math.abs(dxPx) < 1e-4 && Math.abs(dyPx) < 1e-4) return;
+
+  camera.updateMatrixWorld();
+  camera.getWorldDirection(_panForward);
+  _toAnchor.copy(anchor).sub(camera.position);
+  const depth = Math.max(0.05, _toAnchor.dot(_panForward));
+
+  let worldHeight = 0;
+  if (camera instanceof THREE.PerspectiveCamera) {
+    const vFov = THREE.MathUtils.degToRad(camera.fov);
+    worldHeight = 2 * depth * Math.tan(vFov * 0.5);
+  } else if (camera instanceof THREE.OrthographicCamera) {
+    worldHeight = (camera.top - camera.bottom) / Math.max(1e-4, camera.zoom);
+  } else {
+    worldHeight = depth;
+  }
+
+  const worldPerPx = worldHeight / viewportHeight;
+  _panRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+  _panUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+
+  _panShift
+    .copy(_panRight)
+    .multiplyScalar(-dxPx * worldPerPx)
+    .addScaledVector(_panUp, dyPx * worldPerPx);
+
+  camera.position.add(_panShift);
+  target.add(_panShift);
+
+  if (opts.targetBounds) {
+    const clampDelta = clampOrbitTarget(target, opts.targetBounds);
+    camera.position.add(clampDelta);
+  }
+
+  camera.updateMatrixWorld();
+}
+
+export interface TouchPinchStepResult {
+  appliedFactor: number;
+  hitMinLimit: boolean;
+  hitMaxLimit: boolean;
+}
+
+/**
+ * Applies a single frame of mobile/tablet two-finger pinch-to-anchor zoom + pan:
+ * keeps the exact 3D anatomy point under the fingers locked between them as the
+ * user spreads, pinches, or glides their fingers across the screen.
+ */
+export function applyTouchPinchStep(
+  camera: THREE.Camera,
+  target: THREE.Vector3,
+  anchor: THREE.Vector3,
+  rawFactor: number,
+  dxPx: number,
+  dyPx: number,
+  viewportHeight: number,
+  opts: CursorZoomOptions = {}
+): TouchPinchStepResult {
+  const appliedFactor = applyCursorZoomStep(camera, target, anchor, rawFactor, opts);
+  const hitMinLimit = rawFactor < 0.995 && appliedFactor > 0.998;
+  const hitMaxLimit = rawFactor > 1.005 && appliedFactor < 1.002;
+
+  applyPinchPanStep(camera, target, anchor, dxPx, dyPx, viewportHeight, {
+    targetBounds: opts.targetBounds,
+  });
+
+  return { appliedFactor, hitMinLimit, hitMaxLimit };
+}
+
+export interface PinchHapticState {
+  accumLogZoom: number;
+  lastTickTs: number;
+  lastLimitTs: number;
+  limitEdge: "none" | "min" | "max";
+}
+
+export function createPinchHapticState(): PinchHapticState {
+  return {
+    accumLogZoom: 0,
+    lastTickTs: 0,
+    lastLimitTs: 0,
+    limitEdge: "none",
+  };
+}
+
+/**
+ * Evaluates whether a pinch-zoom frame should emit a native-feeling tactile
+ * detent tick (every ~17% cumulative magnification step) or a soft boundary
+ * bump when hitting min/max zoom limits.
+ */
+export function evaluatePinchHaptic(
+  state: PinchHapticState,
+  appliedFactor: number,
+  hitMinLimit: boolean,
+  hitMaxLimit: boolean,
+  nowMs: number
+): "zoomTick" | "zoomLimit" | null {
+  const LOG_STEP_THRESHOLD = 0.16;
+  const TICK_COOLDOWN_MS = 65;
+  const LIMIT_COOLDOWN_MS = 220;
+
+  if (hitMinLimit || hitMaxLimit) {
+    const edge: "min" | "max" = hitMinLimit ? "min" : "max";
+    if (state.limitEdge !== edge && nowMs - state.lastLimitTs >= LIMIT_COOLDOWN_MS) {
+      state.limitEdge = edge;
+      state.lastLimitTs = nowMs;
+      state.accumLogZoom = 0;
+      return "zoomLimit";
+    }
+    return null;
+  }
+
+  state.limitEdge = "none";
+
+  if (appliedFactor > 0 && Math.abs(appliedFactor - 1) > 1e-4) {
+    state.accumLogZoom += Math.log(appliedFactor);
+    if (Math.abs(state.accumLogZoom) >= LOG_STEP_THRESHOLD && nowMs - state.lastTickTs >= TICK_COOLDOWN_MS) {
+      state.accumLogZoom = 0;
+      state.lastTickTs = nowMs;
+      return "zoomTick";
+    }
+  }
+
+  return null;
+}

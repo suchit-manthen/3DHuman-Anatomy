@@ -24,6 +24,12 @@ describe("Mobile & Tablet Haptic Feedback Utility", () => {
 
     expect(triggerHaptic("error")).toBe(true);
     expect(vibrate).toHaveBeenCalledWith([16, 40, 22]);
+
+    expect(triggerHaptic("zoomTick")).toBe(true);
+    expect(vibrate).toHaveBeenCalledWith(4);
+
+    expect(triggerHaptic("zoomLimit")).toBe(true);
+    expect(vibrate).toHaveBeenCalledWith([12, 22, 10]);
   });
 
   it("fails silently and returns false when Vibration API is unavailable", () => {

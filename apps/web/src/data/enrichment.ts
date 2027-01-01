@@ -51,6 +51,15 @@ function findMatchingCuratedConcept(organ: ManifestOrgan): StructureConcept | un
 
   // Targeted anatomical mappings for real Z-Anatomy / HRA fine sub-structures
   const rules: [RegExp, string][] = [
+    // Guard lymphatic nodes FIRST so paratracheal/pericardial nodes never hijack into trachea/heart
+    [/\b(?:lymph|thoracic duct)\b|(?:^|[_\s])nodes?(?:$|[_\s])/, "lymph-nodes"],
+    // Guard brain ventricles BEFORE cardiac ventricle rule
+    [/(?:lateral|third|fourth)\s+ventricle|(?:lateral|third|fourth)_ventricle|ventricle of brain|cerebral ventricle/, "cerebrum"],
+    // Guard adrenal/suprarenal BEFORE renal/kidney rule (and exclude liver impression)
+    [/(?:suprarenal|adrenal)(?!.*impression)/, "adrenal-gland"],
+    // Guard visceral impressions before parent organ rules
+    [/impression of spleen|impression_of_spleen/, "spleen"],
+    [/impression of liver|impression_of_liver/, "liver"],
     [/\bfemur\b/, "femur"],
     [/\bhumerus\b/, "humerus"],
     [/\bradius\b/, "radius"],
@@ -83,7 +92,7 @@ function findMatchingCuratedConcept(organ: ManifestOrgan): StructureConcept | un
     [/rectus femoris|vastus lateralis|vastus medialis|vastus intermedius|quadriceps/, "quadriceps"],
     [/biceps femoris|semitendinosus|semimembranosus|hamstring/, "hamstrings"],
     [/gastrocnemius|soleus|calcaneal tendon/, "gastrocnemius"],
-    [/atrium|ventricle|myocardium|pericard|coronary|heart/, "heart"],
+    [/atrium|ventricle|myocardium|pericard|coronary(?!\s+ligament|_ligament)|\bheart\b/, "heart"],
     [/\baorta\b|aortic arch/, "aorta"],
     [/pulmonary trunk|pulmonary artery/, "pulmonary-trunk"],
     [/carotid artery/, "carotid-artery"],
@@ -103,6 +112,8 @@ function findMatchingCuratedConcept(organ: ManifestOrgan): StructureConcept | un
     [/sciatic nerve/, "sciatic-nerve"],
     [/femoral nerve/, "femoral-nerve"],
     [/larynx|thyroid cartilage|cricoid|epiglottis/, "larynx"],
+    // Intrapulmonary lobar/segmental bronchi belong to lungs, not trachea
+    [/(?:lobar|segmental|intermediate)[_\s]+bronchus|bronchus[_\s]+of[_\s]+.*lung/, "lungs"],
     [/trachea|bronchus/, "trachea"],
     [/\blung\b/, "lungs"],
     [/esophagus|oesophagus/, "esophagus"],
@@ -122,16 +133,16 @@ function findMatchingCuratedConcept(organ: ManifestOrgan): StructureConcept | un
     [/breast|mammary/, "mammary-gland"],
     [/hypophysis|pituitary/, "pituitary"],
     [/thyroid gland|parathyroid/, "thyroid-gland"],
-    [/suprarenal|adrenal/, "adrenal-gland"],
     [/\bspleen\b/, "spleen"],
     [/\bthymus\b/, "thymus"],
-    [/lymph|thoracic duct/, "lymph-nodes"],
     [/skin|integument|cutis/, "skin-envelope"],
   ];
 
   const hay = `${lowerName} ${lowerId} ${joinedPath}`;
   for (const [re, slug] of rules) {
     if (re.test(hay)) {
+      if (slug === "lymph-nodes" && organ.system !== "lymphatic") continue;
+      if (slug === "kidney" && organ.system === "endocrine") continue;
       return STRUCTURE_CONCEPTS.find((c) => c.slug === slug);
     }
   }

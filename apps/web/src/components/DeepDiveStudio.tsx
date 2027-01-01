@@ -3,19 +3,27 @@ import {
   AlertTriangle,
   ArrowLeft,
   BookmarkPlus,
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  Layers,
   Link2,
   Microscope,
   Pause,
   Play,
   Ruler,
+  Sparkles,
   Stethoscope,
 } from "lucide-react";
 import { getAnatomicalSize } from "../data/anatomicalSizes";
 import { CONCEPT_MAP } from "../data/concepts";
+import { findHdOrganForSelection } from "../data/hdOrgans";
 import { getMuscleAttachment } from "../data/muscleAttachments";
 import { getMuscleInnervation, isLikelyMuscleStructure, resolveNerveTarget } from "../data/muscleInnervation";
 import { MICRO_INSETS, SYSTEM_MAP } from "../data/systems";
 import { getTextbookBrief } from "../data/textbookFacts";
+import { hdDeepDiveActions, useHdDeepDiveState } from "../scene/hdDeepDiveState";
 import { useAnatomyStore } from "../store/useAnatomyStore";
 import { addConceptToDeck } from "../utils/fsrs";
 import { MuscleAttachmentsSection } from "./MuscleAttachmentsSection";
@@ -26,6 +34,7 @@ interface Props {
 
 export function DeepDiveStudio({ onAddedToFsrs }: Props) {
   const [fsrsSaved, setFsrsSaved] = useState(false);
+  const [partsExpanded, setPartsExpanded] = useState(false);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
 
   const selectedInfo = useAnatomyStore((s) => s.selectedInfo);
@@ -36,10 +45,12 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
   const toggleDeepDiveSpin = useAnatomyStore((s) => s.toggleDeepDiveSpin);
   const requestFocusOrgan = useAnatomyStore((s) => s.requestFocusOrgan);
   const setActiveInset = useAnatomyStore((s) => s.setActiveInset);
+  const hdState = useHdDeepDiveState();
 
   // Programmatic focus routing per Modern Web Guidance + Escape key handler
   useEffect(() => {
     headingRef.current?.focus();
+    setPartsExpanded(false);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -51,6 +62,26 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
   }, [exitDeepDive, selectedInfo?.organId]);
 
   if (!selectedInfo) return null;
+
+  const matchedHd =
+    hdState.activeEntry ??
+    findHdOrganForSelection(
+      {
+        organId: selectedInfo.organId,
+        system: selectedInfo.system,
+        curatedSlug: selectedInfo.curatedSlug,
+        displayName: selectedInfo.displayName,
+      },
+      sex
+    ) ??
+    null;
+  const isHdActive = Boolean(matchedHd && hdState.renderMode === "hd" && !hdState.loadError);
+  const hasOuterShell = hdState.parts.some((p) => p.isOuterShell);
+  const hiddenPartSet = new Set(hdState.hiddenPartIds);
+  const visiblePartsCount = Math.max(0, hdState.parts.length - hdState.hiddenPartIds.length);
+  const focusedPart = hdState.focusedPartId
+    ? hdState.parts.find((p) => p.organId === hdState.focusedPartId) ?? null
+    : null;
 
   const sys = SYSTEM_MAP[selectedInfo.system];
   const brief = getTextbookBrief(selectedInfo);
@@ -170,7 +201,169 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
                   {selectedInfo.uberonId}
                 </span>
               )}
+              {matchedHd && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-semibold"
+                  style={{
+                    borderColor: isHdActive ? "var(--accent)" : "var(--border-hairline)",
+                    background: isHdActive ? "var(--accent-tint)" : "var(--surface-subtle)",
+                    color: isHdActive ? "var(--accent)" : "var(--text-muted)",
+                  }}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  {hdState.loadingPct !== null
+                    ? `Loading HD ${hdState.loadingPct}%`
+                    : isHdActive
+                      ? `HD Multi-Part · ${matchedHd.structureCount} parts`
+                      : "HD Available"}
+                </span>
+              )}
             </div>
+
+            {matchedHd && (
+              <div
+                className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[11px]"
+                style={{
+                  borderColor: isHdActive ? "var(--accent)" : "var(--border-hairline)",
+                  background: isHdActive ? "var(--accent-tint)" : "var(--surface-subtle)",
+                }}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                    {matchedHd.title}
+                  </div>
+                  <div className="mt-0.5 text-[10px] leading-snug" style={{ color: "var(--text-secondary)" }}>
+                    {Math.round(matchedHd.triangleCount / 1000).toLocaleString()}k tris · {matchedHd.structureCount} sub-structures · {matchedHd.highlights}
+                  </div>
+                </div>
+                <div
+                  className="inline-flex shrink-0 overflow-hidden rounded-md border"
+                  style={{ borderColor: "var(--border-strong)", background: "var(--surface-panel)" }}
+                  role="group"
+                  aria-label="3D specimen detail mode"
+                >
+                  <button
+                    type="button"
+                    onClick={() => hdDeepDiveActions.setRenderMode("hd")}
+                    aria-pressed={hdState.renderMode === "hd"}
+                    className="px-2 py-1 text-[10px] font-semibold transition-colors"
+                    style={{
+                      background: hdState.renderMode === "hd" ? "var(--accent)" : "transparent",
+                      color: hdState.renderMode === "hd" ? "#ffffff" : "var(--text-secondary)",
+                    }}
+                  >
+                    HD Model
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => hdDeepDiveActions.setRenderMode("atlas")}
+                    aria-pressed={hdState.renderMode === "atlas"}
+                    className="px-2 py-1 text-[10px] font-semibold transition-colors"
+                    style={{
+                      background: hdState.renderMode === "atlas" ? "var(--accent)" : "transparent",
+                      color: hdState.renderMode === "atlas" ? "#ffffff" : "var(--text-secondary)",
+                    }}
+                  >
+                    Atlas
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {isHdActive && hdState.parts.length > 1 && (
+              <div
+                className="mt-2 rounded-lg border text-xs"
+                style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)" }}
+              >
+                <div className="flex items-center justify-between gap-2 px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={() => setPartsExpanded((v) => !v)}
+                    aria-expanded={partsExpanded}
+                    className="inline-flex items-center gap-1.5 font-semibold"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    <Layers className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+                    <span>
+                      Internal Sub-Structures ({visiblePartsCount}/{hdState.parts.length})
+                    </span>
+                    {partsExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {hasOuterShell && (
+                      <button
+                        type="button"
+                        onClick={() => hdDeepDiveActions.toggleTranslucentShells()}
+                        className="rounded border px-2 py-0.5 text-[10px] font-medium hover:opacity-85"
+                        style={{
+                          borderColor: "var(--border-strong)",
+                          background: "var(--surface-panel)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        {hdState.translucentShells ? "Solid Shell" : "Reveal Interior"}
+                      </button>
+                    )}
+                    {hdState.hiddenPartIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => hdDeepDiveActions.showAllParts()}
+                        className="rounded border px-2 py-0.5 text-[10px] font-medium hover:opacity-85"
+                        style={{
+                          borderColor: "var(--accent)",
+                          background: "var(--surface-panel)",
+                          color: "var(--accent)",
+                        }}
+                      >
+                        Show All
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {partsExpanded && (
+                  <div
+                    className="thin-scroll max-h-44 space-y-0.5 overflow-y-auto border-t px-2 py-1.5"
+                    style={{ borderColor: "var(--border-hairline)" }}
+                  >
+                    {hdState.parts.map((part) => {
+                      const isHidden = hiddenPartSet.has(part.organId);
+                      const isFocused = hdState.focusedPartId === part.organId;
+                      return (
+                        <div
+                          key={part.organId}
+                          className="flex items-center justify-between gap-2 rounded px-2 py-1 text-[11px]"
+                          style={{
+                            background: isFocused ? "var(--accent-tint)" : "transparent",
+                            opacity: isHidden ? 0.55 : 1,
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              hdDeepDiveActions.setFocusedPart(isFocused ? null : part.organId)
+                            }
+                            className="min-w-0 flex-1 truncate text-left font-medium hover:underline"
+                            style={{ color: isFocused ? "var(--accent)" : "var(--text-primary)" }}
+                          >
+                            {part.displayName}
+                            {part.isOuterShell ? " (Outer Shell)" : ""}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => hdDeepDiveActions.togglePartVisibility(part.organId)}
+                            aria-label={`${isHidden ? "Show" : "Hide"} ${part.displayName}`}
+                            className="shrink-0 rounded p-0.5 hover:opacity-80"
+                            style={{ color: "var(--text-muted)" }}
+                          >
+                            {isHidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             <h2
               ref={headingRef}
@@ -397,7 +590,9 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
         >
           <span className="min-w-0 truncate">{brief.referenceSource}</span>
           <span className="min-w-0 shrink-0 truncate font-mono sm:max-w-[46%] sm:text-right">
-            {selectedInfo.sourceCredit.split("(")[0].trim()} · {selectedInfo.license}
+            {isHdActive && matchedHd
+              ? `${matchedHd.credit.split("/")[0].trim()} · ${matchedHd.license}`
+              : `${selectedInfo.sourceCredit.split("(")[0].trim()} · ${selectedInfo.license}`}
           </span>
         </div>
       </aside>
@@ -408,12 +603,18 @@ export function DeepDiveStudio({ onAddedToFsrs }: Props) {
           className="rounded-full border px-3.5 py-1.5 text-xs font-medium"
           style={{
             background: "var(--surface-panel)",
-            borderColor: "var(--border-hairline)",
+            borderColor: isHdActive && (hdState.hoveredPartName || focusedPart) ? "var(--accent)" : "var(--border-hairline)",
             color: "var(--text-secondary)",
             boxShadow: "var(--shadow-float)",
           }}
         >
-          Isolated 3D Specimen · Drag to rotate freely · Scroll to zoom · Esc to return
+          {isHdActive && matchedHd
+            ? hdState.hoveredPartName
+              ? `${hdState.hoveredPartName} · Click to highlight · Drag to rotate`
+              : focusedPart
+                ? `Focused: ${focusedPart.displayName} · Click again to clear · Esc to return`
+                : `HD Multi-Part Model (${matchedHd.structureCount} parts) · Hover or click sub-parts · Esc to return`
+            : "Isolated 3D Specimen · Drag to rotate freely · Scroll to zoom · Esc to return"}
         </div>
       </div>
     </div>

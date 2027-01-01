@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   ArrowLeft,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   GraduationCap,
@@ -36,6 +37,7 @@ import { ProcessSlideshow } from "./components/ProcessSlideshow";
 import { QuickStructureCard } from "./components/QuickStructureCard";
 import { QuickSystemRail } from "./components/QuickSystemRail";
 import { SearchModal } from "./components/SearchModal";
+import { StudyPanel } from "./components/StudyPanel";
 import { SystemsPanel } from "./components/SystemsPanel";
 import { ViewportBreadcrumbs } from "./components/ViewportBreadcrumbs";
 import { syncUrlWithState, useAnatomyStore, type ClipAxis } from "./store/useAnatomyStore";
@@ -134,6 +136,10 @@ export function App() {
   const enterDeepDive = useAnatomyStore((s) => s.enterDeepDive);
   const activeProcessId = useAnatomyStore((s) => s.activeProcessId);
   const startProcess = useAnatomyStore((s) => s.startProcess);
+  const studyOpen = useAnatomyStore((s) => s.studyOpen);
+  const studyTopicId = useAnatomyStore((s) => s.studyTopicId);
+  const openStudyPanel = useAnatomyStore((s) => s.openStudyPanel);
+  const closeStudy = useAnatomyStore((s) => s.closeStudy);
   const quizAwaitingPin = useAnatomyStore((s) => s.quizAwaitingPin);
 
   const runViewTransition = (fn: () => void) => {
@@ -183,6 +189,12 @@ export function App() {
         setSearchOpen(false);
         setShortcutsOpen(false);
         setActiveInset(null);
+        const st = useAnatomyStore.getState();
+        if (st.studyTopicId) {
+          st.backToSyllabus();
+        } else if (st.studyOpen) {
+          st.closeStudy();
+        }
       } else if (e.key.toLowerCase() === "r") {
         resetScene();
       } else if (e.key.toLowerCase() === "f") {
@@ -349,7 +361,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="hidden h-8 w-64 items-center gap-2 rounded-md border px-2.5 text-xs lg:flex xl:w-72"
+            className="hidden h-8 w-48 items-center gap-2 rounded-md border px-2.5 text-xs lg:flex xl:w-72"
             style={{ borderColor: "var(--border-hairline)", background: "var(--surface-subtle)", color: "var(--text-muted)" }}
           >
             <Search className="h-3.5 w-3.5 shrink-0" />
@@ -413,13 +425,16 @@ export function App() {
               <button
                 key={m}
                 type="button"
-                onClick={() => setMode(m)}
+                onClick={() => {
+                  if (studyOpen) closeStudy();
+                  setMode(m);
+                }}
                 className="touch-target-sm rounded border px-2.5 py-1"
                 style={{
-                  background: mode === m && !activeProcessId ? "var(--surface-elevated)" : "transparent",
-                  borderColor: mode === m && !activeProcessId ? "var(--border-strong)" : "transparent",
-                  color: mode === m && !activeProcessId ? "var(--text-primary)" : "var(--text-muted)",
-                  boxShadow: mode === m && !activeProcessId ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+                  background: mode === m && !activeProcessId && !studyOpen ? "var(--surface-elevated)" : "transparent",
+                  borderColor: mode === m && !activeProcessId && !studyOpen ? "var(--border-strong)" : "transparent",
+                  color: mode === m && !activeProcessId && !studyOpen ? "var(--text-primary)" : "var(--text-muted)",
+                  boxShadow: mode === m && !activeProcessId && !studyOpen ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
                 }}
               >
                 {label}
@@ -436,6 +451,25 @@ export function App() {
               }}
             >
               Processes
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                runViewTransition(() => {
+                  if (studyOpen) closeStudy();
+                  else openStudyPanel();
+                })
+              }
+              aria-pressed={studyOpen}
+              className="touch-target-sm inline-flex items-center gap-1.5 rounded border px-2.5 py-1 font-semibold"
+              style={{
+                background: studyOpen ? "var(--accent)" : "transparent",
+                borderColor: studyOpen ? "var(--accent)" : "transparent",
+                color: studyOpen ? "#ffffff" : "var(--text-secondary)",
+              }}
+            >
+              <BookOpen className="h-3.5 w-3.5 shrink-0" />
+              <span>Lessons</span>
             </button>
           </nav>
 
@@ -551,6 +585,7 @@ export function App() {
               !(isTablet && rightPanelOpen) &&
               !deepDiveOpen &&
               !activeProcessId &&
+              !studyTopicId &&
               !quizAwaitingPin &&
               !quickCardDismissed &&
               selectedOrganId &&
@@ -918,9 +953,11 @@ export function App() {
                 boxShadow: isTablet ? "var(--shadow-float)" : "none",
                 touchAction: isTablet ? "pan-y" : undefined,
               }}
-              aria-label={mode === "learn" ? "Learning and quiz panel" : "Structure inspector"}
+              aria-label={studyOpen ? "MBBS anatomy study panel" : mode === "learn" ? "Learning and quiz panel" : "Structure inspector"}
             >
-              {mode === "learn" ? (
+              {studyOpen ? (
+                <StudyPanel onAddedToFsrs={() => setDeckVersion((v) => v + 1)} />
+              ) : mode === "learn" ? (
                 <LearnPanel
                   pinAttempt={pinAttempt}
                   deckVersion={deckVersion}
@@ -979,6 +1016,7 @@ export function App() {
 
               {!activeProcessId && mobileSheetSnap !== "collapsed" && (
                 <div className="min-h-0 flex-1 overflow-hidden">
+                  {mobileTab === "lessons" && <StudyPanel onAddedToFsrs={() => setDeckVersion((v) => v + 1)} />}
                   {mobileTab === "systems" && <SystemsPanel />}
                   {mobileTab === "info" && <InspectorPanel onAddedToFsrs={() => setDeckVersion((v) => v + 1)} />}
                   {mobileTab === "learn" && (
@@ -992,7 +1030,7 @@ export function App() {
               )}
 
               <div
-                className="grid h-12 w-full max-w-full shrink-0 grid-cols-4 overflow-hidden border-t text-[11px] font-medium"
+                className="grid h-12 w-full max-w-full shrink-0 grid-cols-5 overflow-hidden border-t text-[10px] font-medium"
                 style={{ borderColor: "var(--border-hairline)" }}
               >
                 <button
@@ -1000,12 +1038,13 @@ export function App() {
                   onClick={() => {
                     triggerHaptic("light");
                     startProcess(null);
+                    if (studyOpen) closeStudy();
                     setMobileTab("systems");
                     setMobileSheetSnap("peek");
                     setMode("atlas");
                   }}
-                  className="inline-flex min-w-0 items-center justify-center gap-1"
-                  style={{ color: !activeProcessId && mobileTab === "systems" ? "var(--accent)" : "var(--text-muted)" }}
+                  className="flex min-w-0 flex-col items-center justify-center gap-0.5"
+                  style={{ color: !activeProcessId && !studyOpen && mobileTab === "systems" ? "var(--accent)" : "var(--text-muted)" }}
                 >
                   <Layers className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">Systems</span>
                 </button>
@@ -1014,23 +1053,43 @@ export function App() {
                   onClick={() => {
                     triggerHaptic("light");
                     startProcess(null);
+                    if (studyOpen) closeStudy();
                     setMobileTab("info");
                     setMobileSheetSnap("peek");
                     setMode("atlas");
                   }}
-                  className="inline-flex min-w-0 items-center justify-center gap-1"
-                  style={{ color: !activeProcessId && mobileTab === "info" ? "var(--accent)" : "var(--text-muted)" }}
+                  className="flex min-w-0 flex-col items-center justify-center gap-0.5"
+                  style={{ color: !activeProcessId && !studyOpen && mobileTab === "info" ? "var(--accent)" : "var(--text-muted)" }}
                 >
                   <Tag className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">Details</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => {
+                    triggerHaptic("light");
+                    if (studyOpen) {
+                      closeStudy();
+                    } else {
+                      openStudyPanel();
+                    }
+                  }}
+                  className="flex min-w-0 flex-col items-center justify-center gap-0.5 font-semibold"
+                  style={{
+                    color: studyOpen ? "var(--accent)" : "var(--text-muted)",
+                    background: studyOpen ? "var(--accent-tint)" : "transparent",
+                  }}
+                >
+                  <BookOpen className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">Lessons</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (studyOpen) closeStudy();
                     setMobileTab("processes");
                     setMobileSheetSnap("collapsed");
                     startProcess(activeProcessId ? null : "respiratory");
                   }}
-                  className="inline-flex min-w-0 items-center justify-center gap-1"
+                  className="flex min-w-0 flex-col items-center justify-center gap-0.5"
                   style={{ color: activeProcessId ? "var(--accent)" : "var(--text-muted)" }}
                 >
                   <Sparkles className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">Process</span>
@@ -1040,12 +1099,13 @@ export function App() {
                   onClick={() => {
                     triggerHaptic("light");
                     startProcess(null);
+                    if (studyOpen) closeStudy();
                     setMobileTab("learn");
                     setMobileSheetSnap("peek");
                     setMode("learn");
                   }}
-                  className="inline-flex min-w-0 items-center justify-center gap-1"
-                  style={{ color: !activeProcessId && mobileTab === "learn" ? "var(--accent)" : "var(--text-muted)" }}
+                  className="flex min-w-0 flex-col items-center justify-center gap-0.5"
+                  style={{ color: !activeProcessId && !studyOpen && mobileTab === "learn" ? "var(--accent)" : "var(--text-muted)" }}
                 >
                   <GraduationCap className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">Learn</span>
                 </button>

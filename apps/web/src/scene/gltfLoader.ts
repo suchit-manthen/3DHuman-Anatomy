@@ -46,7 +46,7 @@ export interface FlattenOptions {
 
 let sharedLoader: GLTFLoader | null = null;
 
-function getGltfLoader(): GLTFLoader {
+export function getGltfLoader(): GLTFLoader {
   if (sharedLoader) return sharedLoader;
   const loader = new GLTFLoader();
   const draco = new DRACOLoader();
@@ -96,6 +96,34 @@ export function isMisbundledNervousMesh(system: SystemSlug, rawName: string): bo
   const normalized = rawName.replace(/[_.()]+/g, " ").replace(/\s+/g, " ").trim();
   if (NERVOUS_KEEP_RE.test(normalized)) return false;
   return NERVOUS_DROP_RE.test(normalized);
+}
+
+/**
+ * Verifies a geometry has valid finite non-zero vertex normals; recomputes smooth
+ * vertex normals if the attribute is missing or contains degenerate/NaN entries.
+ */
+export function ensureValidVertexNormals(geometry: THREE.BufferGeometry): void {
+  const normalAttr = geometry.getAttribute("normal");
+  const posAttr = geometry.getAttribute("position");
+  if (!posAttr || posAttr.count === 0) return;
+
+  if (!normalAttr || normalAttr.count !== posAttr.count) {
+    geometry.computeVertexNormals();
+    return;
+  }
+
+  // Spot-check up to 24 evenly spaced vertices for zero-length or NaN normals
+  const stride = Math.max(1, Math.floor(normalAttr.count / 24));
+  for (let i = 0; i < normalAttr.count; i += stride) {
+    const nx = normalAttr.getX(i);
+    const ny = normalAttr.getY(i);
+    const nz = normalAttr.getZ(i);
+    const lenSq = nx * nx + ny * ny + nz * nz;
+    if (!Number.isFinite(lenSq) || lenSq < 1e-6) {
+      geometry.computeVertexNormals();
+      return;
+    }
+  }
 }
 
 /**
@@ -214,9 +242,7 @@ export function flattenGltfScene(
     mesh.updateMatrix();
     mesh.updateMatrixWorld(true);
 
-    if (!mesh.geometry.attributes.normal) {
-      mesh.geometry.computeVertexNormals();
-    }
+    ensureValidVertexNormals(mesh.geometry);
 
     if (buildBvhImmediately) {
       buildMeshBvh(mesh);
@@ -233,8 +259,14 @@ export function flattenGltfScene(
       mesh.material = materials[matKey];
     }
 
-    mesh.castShadow = system !== "integumentary" && system !== "regional";
-    mesh.receiveShadow = true;
+    // Fine tubular structures (hair-thin veins, arteries, peripheral nerves, lymphatics)
+    // skip self-shadow casting so they never suffer blocky shadow acne while still
+    // receiving clean studio shading, clearcoat specular, and Fresnel rim highlights.
+    const isFineTubular = matKey === "vein" || matKey === "artery" || matKey === "nerve" || matKey === "lymph";
+    const isTranslucentEnvelope =
+      system === "integumentary" || system === "regional" || matKey === "fascia" || matKey === "pleura";
+    mesh.castShadow = !isTranslucentEnvelope && !isFineTubular;
+    mesh.receiveShadow = !isTranslucentEnvelope;
 
     const mergedExtras = { ...(parentExtras || {}), ...(mesh.userData || {}) };
     mesh.userData = {

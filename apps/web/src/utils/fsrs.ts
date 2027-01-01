@@ -44,16 +44,28 @@ function serializeCard(conceptSlug: string, card: Card): SerializedCard {
   };
 }
 
+let memoryFallbackDeck: Record<string, SerializedCard> = {};
+
 export function loadFsrsDeck(): Record<string, SerializedCard> {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    if (typeof localStorage !== "undefined" && typeof localStorage.getItem === "function") {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    }
+    return { ...memoryFallbackDeck };
   } catch {
-    return {};
+    return { ...memoryFallbackDeck };
   }
 }
 
 export function saveFsrsDeck(deck: Record<string, SerializedCard>) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(deck));
+  memoryFallbackDeck = { ...deck };
+  try {
+    if (typeof localStorage !== "undefined" && typeof localStorage.setItem === "function") {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(deck));
+    }
+  } catch {
+    // Fallback to in-memory deck when storage is unavailable
+  }
 }
 
 export function addConceptToDeck(conceptSlug: string): Record<string, SerializedCard> {

@@ -1,5 +1,9 @@
 import { create } from "zustand";
 import { ANATOMY_SYSTEMS, SYSTEM_MAP } from "../data/systems";
+import { getStudyTopicById } from "../data/syllabus";
+import type { StudyClarityMode, StudyPinSpec, StudyStep } from "../data/syllabus/types";
+import type { StudyVisualRole } from "../scene/materials";
+import type { HeartOverlayKind } from "../scene/HeartAnatomicalOverlays";
 import { SYSTEM_PROCESSES, resolveProcessSlideTargets } from "../data/systemProcesses";
 import { triggerHaptic } from "../utils/haptics";
 import type { AtlasManifest, MicroInsetSlug, RegionSlug, ResolvedOrganInfo, SexModel, SystemSlug } from "../data/types";
@@ -53,7 +57,7 @@ export interface AnatomyState extends AnatomySnapshot {
   shortcutsOpen: boolean;
   activeInset: MicroInsetSlug | null;
   mobileSheetSnap: "collapsed" | "peek" | "expanded";
-  mobileTab: "info" | "systems" | "learn" | "processes";
+  mobileTab: "info" | "systems" | "learn" | "processes" | "lessons";
   activeTourId: string | null;
   activeTourStep: number;
   deepDiveOpen: boolean;
@@ -66,6 +70,25 @@ export interface AnatomyState extends AnatomySnapshot {
   preProcessSex: SexModel | null;
   preProcessSelectedOrganId: string | null;
   preProcessSelectedInfo: ResolvedOrganInfo | null;
+  studyOpen: boolean;
+  studyTopicId: string | null;
+  studyStepId: string | null;
+  studyClarity: StudyClarityMode;
+  studyModelUrl: string | null;
+  studyOverlayKind: HeartOverlayKind | null;
+  studyCutaway: number;
+  studyCutawayOrganIds: string[];
+  studyRoles: Record<string, StudyVisualRole>;
+  studyFocusIds: string[];
+  studyPins: StudyPinSpec[];
+  studyShowPins: boolean;
+  studyHideLabels: boolean;
+  studyCameraDir: [number, number, number] | null;
+  studyCameraPadding: number | null;
+  studyMinDist: number | null;
+  studyFrameNonce: number;
+  preStudySnapshot: AnatomySnapshot | null;
+  preStudySex: SexModel | null;
   quizHighlightIds: string[];
   quizCorrectIds: string[];
   quizWrongId: string | null;
@@ -108,7 +131,7 @@ export interface AnatomyState extends AnatomySnapshot {
   setShortcutsOpen: (v: boolean) => void;
   setActiveInset: (slug: MicroInsetSlug | null) => void;
   setMobileSheetSnap: (snap: "collapsed" | "peek" | "expanded") => void;
-  setMobileTab: (tab: "info" | "systems" | "learn" | "processes") => void;
+  setMobileTab: (tab: "info" | "systems" | "learn" | "processes" | "lessons") => void;
   setQuizState: (patch: Partial<Pick<AnatomyState, "quizHighlightIds" | "quizCorrectIds" | "quizWrongId" | "quizAwaitingPin">>) => void;
   startTour: (tourId: string | null) => void;
   setTourStep: (step: number) => void;
@@ -118,6 +141,23 @@ export interface AnatomyState extends AnatomySnapshot {
   setDeepDiveSpinning: (spinning: boolean) => void;
   startProcess: (processId: string | null) => void;
   setProcessStep: (step: number) => void;
+  openStudyPanel: () => void;
+  openStudyTopic: (topicId: string, initialStepId?: string) => void;
+  setStudyStep: (stepId: string) => void;
+  setStudyClarity: (clarity: StudyClarityMode) => void;
+  setStudyCutaway: (value: number) => void;
+  setStudyShowPins: (show: boolean) => void;
+  setStudyCustomView: (patch: {
+    roles: Record<string, StudyVisualRole>;
+    focusIds: string[];
+    pins?: StudyPinSpec[];
+    cameraDir?: [number, number, number];
+    cameraPadding?: number;
+    minDist?: number;
+    hideLabels?: boolean;
+  }) => void;
+  backToSyllabus: () => void;
+  closeStudy: () => void;
   flyTo: (position: [number, number, number], target: [number, number, number]) => void;
   setPresetView: (preset: ViewPreset) => void;
   focusRegion: (slug: RegionSlug, pos: [number, number, number], target: [number, number, number]) => void;
@@ -195,6 +235,55 @@ function readInitialUrlState() {
   const hiddenKeys = p.get("hidden") ? p.get("hidden")!.split(",").filter(Boolean) : [];
   const selectedOrganId = p.get("organ") || null;
   return { sex, layerDepth, visibleSystems, hiddenKeys, selectedOrganId } as Partial<AnatomyState>;
+}
+
+const EMPTY_STUDY_STATE = {
+  studyOpen: false,
+  studyTopicId: null as string | null,
+  studyStepId: null as string | null,
+  studyClarity: "focus" as StudyClarityMode,
+  studyModelUrl: null as string | null,
+  studyOverlayKind: null as HeartOverlayKind | null,
+  studyCutaway: 0,
+  studyCutawayOrganIds: [] as string[],
+  studyRoles: {} as Record<string, StudyVisualRole>,
+  studyFocusIds: [] as string[],
+  studyPins: [] as StudyPinSpec[],
+  studyShowPins: true,
+  studyHideLabels: false,
+  studyCameraDir: null as [number, number, number] | null,
+  studyCameraPadding: null as number | null,
+  studyMinDist: null as number | null,
+  preStudySnapshot: null as AnatomySnapshot | null,
+  preStudySex: null as SexModel | null,
+};
+
+function buildSystemsForStudy(systems: SystemSlug[]): Record<SystemSlug, boolean> {
+  const visSet = new Set(systems);
+  return Object.fromEntries(
+    ANATOMY_SYSTEMS.map((x) => [x.slug, visSet.has(x.slug)])
+  ) as Record<SystemSlug, boolean>;
+}
+
+function buildStepPatch(step: StudyStep) {
+  return {
+    studyStepId: step.id,
+    studyModelUrl: step.standaloneModelUrl ?? null,
+    studyOverlayKind: step.overlayKind ?? null,
+    studyCutaway: step.defaultCutaway ?? 0,
+    studyCutawayOrganIds: step.cutawayOrganIds ?? [],
+    studyRoles: step.roles,
+    studyFocusIds: step.focusOrganIds,
+    studyPins: step.pins,
+    studyHideLabels: false,
+    studyCameraDir: step.cameraDir,
+    studyCameraPadding: step.cameraPadding ?? 2.3,
+    studyMinDist: step.minCameraDist ?? 0.36,
+    studyFrameNonce: ++goalCounter,
+    selectedOrganId: null,
+    selectedInfo: null,
+    quickCardDismissed: true,
+  };
 }
 
 let goalCounter = 1;
@@ -289,6 +378,8 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
   preProcessSex: null,
   preProcessSelectedOrganId: null,
   preProcessSelectedInfo: null,
+  ...EMPTY_STUDY_STATE,
+  studyFrameNonce: 0,
   quizHighlightIds: [],
   quizCorrectIds: [],
   quizWrongId: null,
@@ -322,6 +413,7 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
         preProcessSex: null,
         preProcessSelectedOrganId: null,
         preProcessSelectedInfo: null,
+        ...EMPTY_STUDY_STATE,
         hoveredKey: null,
         hoveredName: null,
         cameraGoal: { position: cam.pos, target: cam.target, nonce: ++goalCounter },
@@ -337,7 +429,13 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
       triggerHaptic("light");
       return {
       mode,
-      ...(mode !== "atlas" ? { activeProcessId: null, processHighlightIds: [] } : {}),
+      ...(mode !== "atlas"
+        ? {
+            activeProcessId: null,
+            processHighlightIds: [],
+            ...EMPTY_STUDY_STATE,
+          }
+        : {}),
       ...(mode === "atlas" && s.mode === "learn"
         ? { quizHighlightIds: [], quizCorrectIds: [], quizWrongId: null, quizAwaitingPin: false }
         : {}),
@@ -540,6 +638,7 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
         mode: "atlas",
         activeProcessId: null,
         processHighlightIds: [],
+        ...EMPTY_STUDY_STATE,
         preDeepDiveSnapshot: snapshot,
         deepDiveOpen: true,
         deepDiveSpinning: !reduced,
@@ -599,7 +698,10 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
         };
       }
       triggerHaptic("medium");
-      return buildProcessSlidePatch(s, processId, 0, true);
+      return {
+        ...buildProcessSlidePatch(s, processId, 0, true),
+        ...EMPTY_STUDY_STATE,
+      };
     }),
 
   setProcessStep: (step) =>
@@ -607,6 +709,159 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
       if (!s.activeProcessId) return s;
       triggerHaptic("light");
       return buildProcessSlidePatch(s, s.activeProcessId, step, false);
+    }),
+
+  openStudyPanel: () =>
+    set(() => {
+      triggerHaptic("light");
+      return {
+        mode: "atlas",
+        deepDiveOpen: false,
+        activeProcessId: null,
+        processHighlightIds: [],
+        studyOpen: true,
+        rightPanelOpen: true,
+        mobileTab: "lessons",
+        mobileSheetSnap: "peek",
+        announcement: "Opened MBBS Study syllabus.",
+      };
+    }),
+
+  openStudyTopic: (topicId, initialStepId) =>
+    set((s) => {
+      const topic = getStudyTopicById(topicId);
+      if (!topic) return s;
+      const step =
+        (initialStepId ? topic.steps.find((st) => st.id === initialStepId) : undefined) ??
+        topic.steps.find((st) => st.id === topic.defaultStepId) ??
+        topic.steps[0];
+      if (!step) return s;
+
+      triggerHaptic("medium");
+      const sexChanged = s.sex !== "male";
+      const clarity: StudyClarityMode = s.studyTopicId === topic.id ? s.studyClarity : "focus";
+      const neededSystems = clarity === "xray" ? topic.xraySystems : topic.systems;
+
+      return {
+        ...(sexChanged ? { sex: "male" as SexModel, loadedSystems: {}, loadingProgress: {} } : {}),
+        mode: "atlas",
+        deepDiveOpen: false,
+        activeProcessId: null,
+        processHighlightIds: [],
+        preProcessSnapshot: null,
+        preProcessSex: null,
+        preProcessSelectedOrganId: null,
+        preProcessSelectedInfo: null,
+        preStudySnapshot: s.preStudySnapshot ?? capture(s),
+        preStudySex: s.preStudySex ?? s.sex,
+        studyOpen: true,
+        studyTopicId: topic.id,
+        studyClarity: clarity,
+        studyShowPins: true,
+        visibleSystems: buildSystemsForStudy(neededSystems),
+        hiddenKeys: [],
+        isolatedKeys: [],
+        ghostOthers: false,
+        ...buildStepPatch(step),
+        rightPanelOpen: true,
+        mobileTab: "lessons",
+        mobileSheetSnap: "peek",
+        announcement: `Opened MBBS topic: ${topic.title} (${topic.cbmeCodes.join(", ")}).`,
+      };
+    }),
+
+  setStudyStep: (stepId) =>
+    set((s) => {
+      const topic = getStudyTopicById(s.studyTopicId);
+      const step = topic?.steps.find((st) => st.id === stepId);
+      if (!topic || !step) return s;
+      triggerHaptic("light");
+      return {
+        ...buildStepPatch(step),
+        announcement: `Viewing ${step.title}.`,
+      };
+    }),
+
+  setStudyClarity: (clarity) =>
+    set((s) => {
+      const topic = getStudyTopicById(s.studyTopicId);
+      if (!topic) return { studyClarity: clarity };
+      triggerHaptic("light");
+      const neededSystems = clarity === "xray" ? topic.xraySystems : topic.systems;
+      return {
+        studyClarity: clarity,
+        visibleSystems: buildSystemsForStudy(neededSystems),
+        announcement: `Switched 3D study view clarity to ${clarity}.`,
+      };
+    }),
+
+  setStudyCutaway: (value) =>
+    set({ studyCutaway: Math.max(0, Math.min(1, value)) }),
+
+  setStudyShowPins: (studyShowPins) => set({ studyShowPins }),
+
+  setStudyCustomView: (patch) =>
+    set((s) => {
+      if (!s.studyTopicId) return s;
+      return {
+        studyStepId: null,
+        studyModelUrl: null,
+        studyOverlayKind: null,
+        studyCutaway: 0,
+        studyCutawayOrganIds: [],
+        studyRoles: patch.roles,
+        studyFocusIds: patch.focusIds,
+        studyPins: patch.pins ?? [],
+        studyHideLabels: patch.hideLabels ?? false,
+        studyCameraDir: patch.cameraDir ?? s.studyCameraDir ?? [0.28, 0.14, 0.95],
+        studyCameraPadding: patch.cameraPadding ?? 2.35,
+        studyMinDist: patch.minDist ?? 0.36,
+        studyFrameNonce: ++goalCounter,
+        selectedOrganId: null,
+        selectedInfo: null,
+        quickCardDismissed: true,
+      };
+    }),
+
+  backToSyllabus: () =>
+    set((s) => {
+      if (!s.studyTopicId) return { studyOpen: true };
+      triggerHaptic("light");
+      const restored = s.preStudySnapshot;
+      const restoreSex = s.preStudySex ?? s.sex;
+      const sexChanged = restoreSex !== s.sex;
+      const cam = getPresetCamera(restoreSex, "reset");
+      return {
+        ...(restored ?? { isolatedKeys: [], ghostOthers: false }),
+        sex: restoreSex,
+        ...(sexChanged ? { loadedSystems: {}, loadingProgress: {} } : {}),
+        ...EMPTY_STUDY_STATE,
+        studyOpen: true,
+        rightPanelOpen: true,
+        mobileTab: "lessons",
+        cameraGoal: { position: cam.pos, target: cam.target, nonce: ++goalCounter },
+        announcement: "Returned to MBBS syllabus index.",
+      };
+    }),
+
+  closeStudy: () =>
+    set((s) => {
+      if (!s.studyOpen && !s.studyTopicId) return s;
+      triggerHaptic("light");
+      const hadTopic = Boolean(s.studyTopicId);
+      const restored = s.preStudySnapshot;
+      const restoreSex = s.preStudySex ?? s.sex;
+      const sexChanged = restoreSex !== s.sex;
+      const cam = getPresetCamera(restoreSex, "reset");
+      return {
+        ...(hadTopic && restored ? restored : {}),
+        ...(hadTopic ? { sex: restoreSex } : {}),
+        ...(hadTopic && sexChanged ? { loadedSystems: {}, loadingProgress: {} } : {}),
+        ...EMPTY_STUDY_STATE,
+        mobileTab: "systems",
+        ...(hadTopic ? { cameraGoal: { position: cam.pos, target: cam.target, nonce: ++goalCounter } } : {}),
+        announcement: "Closed MBBS study panel and returned to 3D atlas.",
+      };
     }),
 
   flyTo: (position, target) => set({ cameraGoal: { position, target, nonce: ++goalCounter } }),
@@ -670,6 +925,7 @@ export const useAnatomyStore = create<AnatomyState>((set) => ({
         preProcessSex: null,
         preProcessSelectedOrganId: null,
         preProcessSelectedInfo: null,
+        ...EMPTY_STUDY_STATE,
         cameraGoal: { position: cam.pos, target: cam.target, nonce: ++goalCounter },
         announcement: "Scene and camera reset.",
       };

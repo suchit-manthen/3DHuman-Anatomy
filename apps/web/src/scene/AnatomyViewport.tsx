@@ -5,29 +5,51 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { fetchAtlasManifest, resolveOrganInfo } from "../data/enrichment";
+import { findHdOrganForSelection } from "../data/hdOrgans";
 import { SYSTEM_MAP } from "../data/systems";
 import { SYSTEM_PROCESSES } from "../data/systemProcesses";
 import type { AtlasManifest, SystemSlug } from "../data/types";
 import { getPresetCamera, useAnatomyStore } from "../store/useAnatomyStore";
 import { loadSystemBundle, type AnatomyMeshRecord, type LoadedSystemGroup } from "./gltfLoader";
+import { hdDeepDiveActions, useHdDeepDiveState } from "./hdDeepDiveState";
+import { loadHdOrganModel, loadStandaloneLessonModel, type LoadedLessonModel } from "./lessonModelLoader";
+import { getConductionPinWorldMap, HeartAnatomicalOverlays } from "./HeartAnatomicalOverlays";
+import { computeOnSurfacePinAnchor } from "./surfacePinAnchor";
 import {
   createMaterialPool,
   getGhostMaterial,
   getProcessHighlightMaterial,
   getSelectionHighlightMaterial,
+  getStudyRoleHex,
+  getStudyRoleMaterial,
+  preserveWorldSpaceDetail,
 } from "./materials";
 import {
   DEFAULT_PAN_BOUNDS,
   applyCursorZoomStep,
+  applyTouchPinchStep,
   clampOrbitTarget,
   computeCursorZoomAnchor,
+  computePinchMetrics,
+  createPinchHapticState,
+  evaluatePinchHaptic,
   isObjectTreeVisible,
+  pinchDistanceRatioToZoomFactor,
   wheelDeltaToZoomFactor,
+  type PinchHapticState,
 } from "./cameraControls";
 import { LeaderLineLabels, type LeaderPin } from "./LeaderLineLabels";
 import { OrientationGizmo } from "./OrientationGizmo";
 import { PostProcessingEffects } from "./PostProcessingEffects";
 import { createFallbackManifestOrgan, evaluateTapGesture, type TapPoint } from "./touchPicking";
+import { triggerHaptic } from "../utils/haptics";
+
+const ORBIT_TOUCH_CONFIG = {
+  ONE: THREE.TOUCH.ROTATE,
+  // Disable OrbitControls' built-in center-dolly TWO-finger gesture so our
+  // BVH midpoint-anchored pinch zoom + pan + haptics owns multi-touch cleanly.
+  TWO: -1 as unknown as THREE.TOUCH,
+};
 
 interface SceneProps {
   onPinsUpdate: (pins: LeaderPin[]) => void;
@@ -44,16 +66,22 @@ function StudioEnvironment() {
   const { gl, scene, invalidate } = useThree();
   const theme = useAnatomyStore((s) => s.theme);
   const activeProcessId = useAnatomyStore((s) => s.activeProcessId);
+  const studyTopicId = useAnatomyStore((s) => s.studyTopicId);
+  const deepDiveOpen = useAnatomyStore((s) => s.deepDiveOpen);
 
   useEffect(() => {
     const pmrem = new THREE.PMREMGenerator(gl);
     const room = new RoomEnvironment();
     const envRT = pmrem.fromScene(room, 0.04);
     scene.environment = envRT.texture;
-    // Lower ambient glare in Process Slideshow mode so highlighted organs & slate silhouettes read crisply
+    // Calibrated sculptural studio IBL: crisp wet vascular specular without chalky washout
     scene.environmentIntensity = activeProcessId
-      ? theme === "dark" ? 0.36 : 0.32
-      : theme === "dark" ? 0.48 : 0.62;
+      ? theme === "dark" ? 0.40 : 0.34
+      : studyTopicId
+        ? theme === "dark" ? 0.44 : 0.36
+        : deepDiveOpen
+          ? theme === "dark" ? 0.64 : 0.62
+          : theme === "dark" ? 0.56 : 0.58;
     invalidate();
     return () => {
       scene.environment = null;
@@ -61,7 +89,7 @@ function StudioEnvironment() {
       room.dispose();
       pmrem.dispose();
     };
-  }, [gl, scene, theme, activeProcessId, invalidate]);
+  }, [gl, scene, theme, activeProcessId, studyTopicId, deepDiveOpen, invalidate]);
 
   return null;
 }
@@ -80,10 +108,17 @@ function RealAnatomyScene({
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const rootGroupRef = useRef<THREE.Group>(null);
   const clipPlaneRef = useRef(new THREE.Plane(new THREE.Vector3(0, -1, 0), 2));
+  const studyCutawayPlaneRef = useRef(new THREE.Plane(new THREE.Vector3(0, 0, -1), 10));
+  const lessonModelCacheRef = useRef<Map<string, LoadedLessonModel>>(new Map());
+  const [activeLessonModel, setActiveLessonModel] = useState<LoadedLessonModel | null>(null);
+  const hdOrganCacheRef = useRef<Map<string, LoadedLessonModel>>(new Map());
+  const [activeHdDeepDiveModel, setActiveHdDeepDiveModel] = useState<LoadedLessonModel | null>(null);
+  const lastHdFrameKeyRef = useRef("");
   const lastGoalNonce = useRef(0);
   const lastStepNonce = useRef(0);
   const lastFocusNonce = useRef(0);
   const lastProcessFrameKey = useRef("");
+  const lastStudyFrameKey = useRef("");
   const initializedTargetRef = useRef(false);
   const activeGoal = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
   const cursorZoomRef = useRef<{
@@ -93,6 +128,16 @@ function RealAnatomyScene({
   } | null>(null);
   const labelFrame = useRef(0);
   const activePointersRef = useRef<Set<number>>(new Set());
+  const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchSessionRef = useRef<{
+    ids: [number, number];
+    prevDist: number;
+    prevMidX: number;
+    prevMidY: number;
+    anchor: THREE.Vector3;
+    hitSurface: boolean;
+    haptic: PinchHapticState;
+  } | null>(null);
   const tapStartRef = useRef<(TapPoint & { organId: string | null }) | null>(null);
   const commitTapRef = useRef<(organId: string) => void>(() => {});
   const lastHoverTs = useRef(0);
@@ -112,7 +157,9 @@ function RealAnatomyScene({
   const isolatedKeys = useAnatomyStore((s) => s.isolatedKeys);
   const ghostOthers = useAnatomyStore((s) => s.ghostOthers);
   const selectedOrganId = useAnatomyStore((s) => s.selectedOrganId);
+  const selectedInfo = useAnatomyStore((s) => s.selectedInfo);
   const focusRequestOrganId = useAnatomyStore((s) => s.focusRequestOrganId);
+  const hdDeepDiveState = useHdDeepDiveState();
   const hoveredKey = useAnatomyStore((s) => s.hoveredKey);
   const vesselFilter = useAnatomyStore((s) => s.vesselFilter);
   const showInvestingFascia = useAnatomyStore((s) => s.showInvestingFascia);
@@ -125,6 +172,21 @@ function RealAnatomyScene({
   const activeProcessId = useAnatomyStore((s) => s.activeProcessId);
   const activeProcessStep = useAnatomyStore((s) => s.activeProcessStep);
   const processHighlightIds = useAnatomyStore((s) => s.processHighlightIds);
+  const studyTopicId = useAnatomyStore((s) => s.studyTopicId);
+  const studyClarity = useAnatomyStore((s) => s.studyClarity);
+  const studyModelUrl = useAnatomyStore((s) => s.studyModelUrl);
+  const studyOverlayKind = useAnatomyStore((s) => s.studyOverlayKind);
+  const studyCutaway = useAnatomyStore((s) => s.studyCutaway);
+  const studyCutawayOrganIds = useAnatomyStore((s) => s.studyCutawayOrganIds);
+  const studyRoles = useAnatomyStore((s) => s.studyRoles);
+  const studyFocusIds = useAnatomyStore((s) => s.studyFocusIds);
+  const studyPins = useAnatomyStore((s) => s.studyPins);
+  const studyShowPins = useAnatomyStore((s) => s.studyShowPins);
+  const studyHideLabels = useAnatomyStore((s) => s.studyHideLabels);
+  const studyCameraDir = useAnatomyStore((s) => s.studyCameraDir);
+  const studyCameraPadding = useAnatomyStore((s) => s.studyCameraPadding);
+  const studyMinDist = useAnatomyStore((s) => s.studyMinDist);
+  const studyFrameNonce = useAnatomyStore((s) => s.studyFrameNonce);
   const quizHighlightIds = useAnatomyStore((s) => s.quizHighlightIds);
   const quizCorrectIds = useAnatomyStore((s) => s.quizCorrectIds);
   const quizWrongId = useAnatomyStore((s) => s.quizWrongId);
@@ -221,13 +283,225 @@ function RealAnatomyScene({
     };
   }, [manifest, sex, visibleSystems, materials, setSystemLoadProgress, markSystemLoaded, invalidate]);
 
+  // Dedicated standalone High-Resolution Lesson GLB loader & cache (e.g., NIH HRA v1.3 164k-tri Heart)
+  useEffect(() => {
+    let cancelled = false;
+    const cache = lessonModelCacheRef.current;
+
+    if (!studyModelUrl) {
+      cache.forEach((m) => {
+        m.group.visible = false;
+      });
+      setActiveLessonModel(null);
+      invalidate();
+      return;
+    }
+
+    const cached = cache.get(studyModelUrl);
+    if (cached) {
+      cache.forEach((m, url) => {
+        m.group.visible = url === studyModelUrl;
+      });
+      if (!cached.group.parent) rootGroupRef.current?.add(cached.group);
+      setActiveLessonModel(cached);
+      invalidate();
+      return;
+    }
+
+    loadStandaloneLessonModel(studyModelUrl, "cardiovascular", materials)
+      .then((loaded) => {
+        if (cancelled) {
+          loaded.dispose();
+          return;
+        }
+        cache.set(studyModelUrl, loaded);
+        cache.forEach((m, url) => {
+          m.group.visible = url === studyModelUrl;
+        });
+        rootGroupRef.current?.add(loaded.group);
+        setActiveLessonModel(loaded);
+        invalidate();
+      })
+      .catch((err) => {
+        console.error(`[CorpusAtlas] Failed loading standalone lesson GLB ${studyModelUrl}:`, err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [studyModelUrl, materials, invalidate]);
+
+  useEffect(() => {
+    const cache = lessonModelCacheRef.current;
+    const hdCache = hdOrganCacheRef.current;
+    return () => {
+      cache.forEach((m) => {
+        rootGroupRef.current?.remove(m.group);
+        m.dispose();
+      });
+      cache.clear();
+      hdCache.forEach((m) => {
+        rootGroupRef.current?.remove(m.group);
+        m.dispose();
+      });
+      hdCache.clear();
+    };
+  }, []);
+
+  // Seamless Deep Dive Studio auto-upgrade to standalone NIH HRA HD multi-part GLB
+  const matchedHdOrgan = useMemo(() => {
+    if (!deepDiveOpen || studyTopicId || !selectedInfo) return null;
+    return (
+      findHdOrganForSelection(
+        {
+          organId: selectedInfo.organId,
+          system: selectedInfo.system,
+          curatedSlug: selectedInfo.curatedSlug,
+          displayName: selectedInfo.displayName,
+        },
+        sex
+      ) ?? null
+    );
+  }, [deepDiveOpen, studyTopicId, selectedInfo, sex]);
+
+  useEffect(() => {
+    if (!deepDiveOpen || studyTopicId) {
+      hdDeepDiveActions.reset();
+      return;
+    }
+    hdDeepDiveActions.syncActiveEntry(matchedHdOrgan);
+  }, [deepDiveOpen, studyTopicId, matchedHdOrgan]);
+
+  const wantHdDeepDive = Boolean(deepDiveOpen && !studyTopicId && matchedHdOrgan && hdDeepDiveState.renderMode === "hd");
+
+  useEffect(() => {
+    let cancelled = false;
+    const cache = hdOrganCacheRef.current;
+
+    if (!wantHdDeepDive || !matchedHdOrgan) {
+      cache.forEach((m) => {
+        m.group.visible = false;
+      });
+      setActiveHdDeepDiveModel(null);
+      if (!wantHdDeepDive) lastHdFrameKeyRef.current = "";
+      invalidate();
+      return;
+    }
+
+    const publishParts = (loaded: LoadedLessonModel) => {
+      const parts = Array.from(loaded.records.values())
+        .map((rec) => ({
+          organId: rec.organId,
+          displayName: rec.displayName,
+          baseMaterialKey: rec.baseMaterialKey,
+          isOuterShell: loaded.outerShellIds.has(rec.organId),
+        }))
+        .sort((a, b) => {
+          if (a.isOuterShell !== b.isOuterShell) return a.isOuterShell ? -1 : 1;
+          return a.displayName.localeCompare(b.displayName);
+        });
+      hdDeepDiveActions.setParts(parts);
+    };
+
+    const cached = cache.get(matchedHdOrgan.id);
+    if (cached) {
+      cache.forEach((m, id) => {
+        m.group.visible = id === matchedHdOrgan.id;
+      });
+      if (!cached.group.parent) rootGroupRef.current?.add(cached.group);
+      setActiveHdDeepDiveModel(cached);
+      publishParts(cached);
+      invalidate();
+      return;
+    }
+
+    hdDeepDiveActions.setLoading(5, null);
+    loadHdOrganModel(matchedHdOrgan, materials, (pct) => {
+      if (!cancelled) hdDeepDiveActions.setLoading(pct, null);
+    })
+      .then((loaded) => {
+        if (cancelled) {
+          loaded.dispose();
+          return;
+        }
+        cache.set(matchedHdOrgan.id, loaded);
+        cache.forEach((m, id) => {
+          m.group.visible = id === matchedHdOrgan.id;
+        });
+        rootGroupRef.current?.add(loaded.group);
+        setActiveHdDeepDiveModel(loaded);
+        publishParts(loaded);
+        invalidate();
+      })
+      .catch((err) => {
+        console.error(`[CorpusAtlas] Failed loading HD Deep Dive organ ${matchedHdOrgan.url}:`, err);
+        if (!cancelled) {
+          hdDeepDiveActions.setLoading(null, "Fell back to Atlas mesh");
+          setActiveHdDeepDiveModel(null);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [wantHdDeepDive, matchedHdOrgan, materials, invalidate]);
+
+  const usingHdDeepDive = Boolean(wantHdDeepDive && activeHdDeepDiveModel);
+
   const allRecords = useMemo(() => {
+    if (activeLessonModel && studyModelUrl) {
+      return activeLessonModel.records;
+    }
+    if (usingHdDeepDive && activeHdDeepDiveModel) {
+      return activeHdDeepDiveModel.records;
+    }
     const combined = new Map<string, AnatomyMeshRecord>();
     loadedMap.forEach((entry) => {
       entry.records.forEach((rec, id) => combined.set(id, rec));
     });
     return combined;
-  }, [loadedMap]);
+  }, [loadedMap, activeLessonModel, studyModelUrl, usingHdDeepDive, activeHdDeepDiveModel]);
+
+  // Smooth hero camera framing whenever a standalone HD Deep Dive specimen activates or swaps
+  useEffect(() => {
+    if (!usingHdDeepDive || !activeHdDeepDiveModel || !matchedHdOrgan) return;
+    const frameKey = `${matchedHdOrgan.id}:${isMobile ? "m" : "d"}`;
+    if (lastHdFrameKeyRef.current === frameKey) return;
+    lastHdFrameKeyRef.current = frameKey;
+
+    const center = new THREE.Vector3();
+    const sz = new THREE.Vector3();
+    activeHdDeepDiveModel.bounds.getCenter(center);
+    activeHdDeepDiveModel.bounds.getSize(sz);
+    const radiusFactor = isMobile ? 2.5 : 1.78;
+    const vFov = camera instanceof THREE.PerspectiveCamera ? THREE.MathUtils.degToRad(camera.fov) : THREE.MathUtils.degToRad(35);
+    const verticalFit = isMobile ? (sz.y / (2 * Math.tan(vFov / 2))) * 2.6 : 0;
+    const dist = Math.max(0.24, Math.min(isMobile ? 2.4 : 1.55, Math.max(sz.length() * radiusFactor, verticalFit)));
+
+    activeGoal.current = {
+      pos: center.clone().add(new THREE.Vector3(dist * 0.32, dist * 0.14, dist)),
+      target: center,
+    };
+    cursorZoomRef.current = null;
+    invalidate();
+  }, [usingHdDeepDive, activeHdDeepDiveModel, matchedHdOrgan, isMobile, camera, invalidate]);
+
+  // Re-frame Atlas organ cleanly if user switches Deep Dive toggle from HD back to Atlas mesh
+  useEffect(() => {
+    if (!deepDiveOpen || studyTopicId || usingHdDeepDive || !selectedOrganId) return;
+    if (hdDeepDiveState.renderMode !== "atlas") return;
+    const rec = allRecords.get(selectedOrganId);
+    if (!rec) return;
+    const sz = new THREE.Vector3();
+    rec.bbox.getSize(sz);
+    const dist = Math.max(0.24, Math.min(1.85, sz.length() * (isMobile ? 2.5 : 1.85)));
+    activeGoal.current = {
+      pos: rec.centroid.clone().add(new THREE.Vector3(dist * 0.34, dist * 0.14, dist)),
+      target: rec.centroid.clone(),
+    };
+    cursorZoomRef.current = null;
+    invalidate();
+  }, [deepDiveOpen, studyTopicId, usingHdDeepDive, hdDeepDiveState.renderMode, selectedOrganId, allRecords, isMobile, invalidate]);
 
   useEffect(() => {
     onSelectRecordById((organId: string) => {
@@ -316,6 +590,55 @@ function RealAnatomyScene({
     invalidate();
   }, [activeProcessId, activeProcessStep, processHighlightIds, allRecords, sex, focusRequestOrganId, selectOrgan, invalidate]);
 
+  // Focused MBBS Study framing: frames the UNION bounding box of studyFocusIds from the ideal anatomical direction
+  useEffect(() => {
+    if (!studyTopicId) {
+      lastStudyFrameKey.current = "";
+      return;
+    }
+    const targetIds = studyFocusIds.length > 0 ? studyFocusIds : Object.keys(studyRoles);
+    const matched: AnatomyMeshRecord[] = [];
+    for (const id of targetIds) {
+      const rec = allRecords.get(id);
+      if (rec) matched.push(rec);
+    }
+    if (matched.length === 0) return;
+
+    const frameKey = `${sex}:${studyTopicId}:${studyFrameNonce}:${matched.length}`;
+    if (frameKey === lastStudyFrameKey.current) return;
+    lastStudyFrameKey.current = frameKey;
+
+    const unionBox = new THREE.Box3();
+    for (const rec of matched) unionBox.union(rec.bbox);
+    const center = new THREE.Vector3();
+    const sz = new THREE.Vector3();
+    unionBox.getCenter(center);
+    unionBox.getSize(sz);
+
+    const padding = studyCameraPadding ?? 2.3;
+    const minDist = studyMinDist ?? 0.36;
+    const dist = Math.max(minDist, Math.min(2.4, sz.length() * (isMobile ? padding * 1.2 : padding)));
+    const dir = new THREE.Vector3(...(studyCameraDir ?? [0.24, 0.1, 0.96])).normalize();
+    cursorZoomRef.current = null;
+    activeGoal.current = {
+      pos: center.clone().addScaledVector(dir, dist),
+      target: center,
+    };
+    invalidate();
+  }, [
+    studyTopicId,
+    studyFocusIds,
+    studyRoles,
+    studyCameraDir,
+    studyCameraPadding,
+    studyMinDist,
+    studyFrameNonce,
+    allRecords,
+    sex,
+    isMobile,
+    invalidate,
+  ]);
+
   // Initialize OrbitControls target ONCE on mount (never via dynamic React prop, which
   // previously snapped the camera target back to the pelvis on every re-render!)
   useEffect(() => {
@@ -361,14 +684,14 @@ function RealAnatomyScene({
       const anchorResult = computeCursorZoomAnchor(ndc, camera, targets, ctrl.target, raycaster);
 
       const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-      const minDistance = 0.1;
+      const minDistance = 0.055;
       const maxDistance = 5.4;
 
       if (reducedMotion) {
         applyCursorZoomStep(camera, ctrl.target, anchorResult.point, factor, {
           minDistance,
           maxDistance,
-          minSurfaceDistance: 0.055,
+          minSurfaceDistance: 0.028,
           hitSurface: anchorResult.hitMesh,
           targetBounds: DEFAULT_PAN_BOUNDS,
         });
@@ -398,10 +721,141 @@ function RealAnatomyScene({
       if (activePointersRef.current.size > 1) {
         multiTouchRef.current = true;
       }
+
+      if (ev.pointerType === "touch") {
+        touchPointersRef.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        const ctrl = controlsRef.current;
+        if (touchPointersRef.current.size === 2 && !pinchSessionRef.current && ctrl) {
+          const entries = Array.from(touchPointersRef.current.entries());
+          const [id1, p1] = entries[0];
+          const [id2, p2] = entries[1];
+          const metrics = computePinchMetrics(p1, p2);
+          const rect = dom.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            ndc.set(
+              ((metrics.midX - rect.left) / rect.width) * 2 - 1,
+              -((metrics.midY - rect.top) / rect.height) * 2 + 1
+            );
+            const targets = rootGroupRef.current ? [rootGroupRef.current] : [];
+            const anchorResult = computeCursorZoomAnchor(ndc, camera, targets, ctrl.target, raycaster);
+
+            // Cancel any running fly-to or Deep-Dive auto-spin so finger pinch wins immediately
+            activeGoal.current = null;
+            cursorZoomRef.current = null;
+            tapStartRef.current = null;
+            if (useAnatomyStore.getState().deepDiveOpen && useAnatomyStore.getState().deepDiveSpinning) {
+              useAnatomyStore.getState().setDeepDiveSpinning(false);
+            }
+
+            // Flush any residual 1-finger OrbitControls damping inertia before locking pinch anchor
+            const prevDamping = ctrl.enableDamping;
+            ctrl.enableDamping = false;
+            ctrl.update();
+            ctrl.enableDamping = prevDamping;
+
+            if (dragTimerRef.current) window.clearTimeout(dragTimerRef.current);
+            onInteractingChange(true);
+            setHovered(null, null, null);
+
+            pinchSessionRef.current = {
+              ids: [id1, id2],
+              prevDist: metrics.distance,
+              prevMidX: metrics.midX,
+              prevMidY: metrics.midY,
+              anchor: anchorResult.point,
+              hitSurface: anchorResult.hitMesh,
+              haptic: createPinchHapticState(),
+            };
+            triggerHaptic("zoomTick");
+            invalidate();
+          }
+        }
+      }
     };
 
-    const onPointerUpOrCancelDom = (ev: PointerEvent) => {
+    const onPointerMoveDoc = (ev: PointerEvent) => {
+      if (ev.pointerType !== "touch" || !touchPointersRef.current.has(ev.pointerId)) return;
+      touchPointersRef.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+
+      const session = pinchSessionRef.current;
+      const ctrl = controlsRef.current;
+      if (!session || !ctrl) return;
+
+      const p1 = touchPointersRef.current.get(session.ids[0]);
+      const p2 = touchPointersRef.current.get(session.ids[1]);
+      if (!p1 || !p2) return;
+
+      const rect = dom.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const metrics = computePinchMetrics(p1, p2);
+      if (session.prevDist < 8) {
+        session.prevDist = metrics.distance;
+        session.prevMidX = metrics.midX;
+        session.prevMidY = metrics.midY;
+        return;
+      }
+
+      const rawFactor = pinchDistanceRatioToZoomFactor(session.prevDist, metrics.distance);
+      const dxPx = metrics.midX - session.prevMidX;
+      const dyPx = metrics.midY - session.prevMidY;
+
+      const step = applyTouchPinchStep(
+        camera,
+        ctrl.target,
+        session.anchor,
+        rawFactor,
+        dxPx,
+        dyPx,
+        rect.height,
+        {
+          minDistance: 0.055,
+          maxDistance: 5.4,
+          minSurfaceDistance: 0.028,
+          hitSurface: session.hitSurface,
+          targetBounds: DEFAULT_PAN_BOUNDS,
+        }
+      );
+
+      ctrl.update();
+
+      const hapticKind = evaluatePinchHaptic(
+        session.haptic,
+        step.appliedFactor,
+        step.hitMinLimit,
+        step.hitMaxLimit,
+        performance.now()
+      );
+      if (hapticKind) {
+        triggerHaptic(hapticKind);
+      }
+
+      session.prevDist = metrics.distance;
+      session.prevMidX = metrics.midX;
+      session.prevMidY = metrics.midY;
+      invalidate();
+    };
+
+    const onPointerUpOrCancelDoc = (ev: PointerEvent) => {
+      if (!activePointersRef.current.has(ev.pointerId) && !touchPointersRef.current.has(ev.pointerId)) {
+        return;
+      }
       activePointersRef.current.delete(ev.pointerId);
+      touchPointersRef.current.delete(ev.pointerId);
+
+      const session = pinchSessionRef.current;
+      if (
+        session &&
+        (ev.pointerId === session.ids[0] || ev.pointerId === session.ids[1] || touchPointersRef.current.size < 2)
+      ) {
+        pinchSessionRef.current = null;
+        if (dragTimerRef.current) window.clearTimeout(dragTimerRef.current);
+        dragTimerRef.current = window.setTimeout(() => {
+          onInteractingChange(false);
+          invalidate();
+        }, 180);
+      }
+
       const isCancel = ev.type === "pointercancel";
       if (isCancel) {
         tapStartRef.current = null;
@@ -436,10 +890,14 @@ function RealAnatomyScene({
       }
     };
 
+    const onSafariGesture = (ev: Event) => {
+      ev.preventDefault();
+    };
+
     const onDoubleClickDom = (event: MouseEvent) => {
       if (event.button !== 0) return;
       const state = useAnatomyStore.getState();
-      if (state.deepDiveOpen || state.quizAwaitingPin || state.peelMode) return;
+      if (state.deepDiveOpen || state.quizAwaitingPin || state.peelMode || state.studyHideLabels) return;
       const rect = dom.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       ndc.set(
@@ -460,19 +918,28 @@ function RealAnatomyScene({
       }
     };
 
+    const doc = dom.ownerDocument;
     dom.addEventListener("wheel", onWheel, { passive: false, capture: true });
     dom.addEventListener("pointerdown", onPointerDownDom, { passive: true });
-    dom.addEventListener("pointerup", onPointerUpOrCancelDom, { passive: true });
-    dom.addEventListener("pointercancel", onPointerUpOrCancelDom, { passive: true });
+    doc.addEventListener("pointermove", onPointerMoveDoc, { passive: true });
+    doc.addEventListener("pointerup", onPointerUpOrCancelDoc, { passive: true });
+    doc.addEventListener("pointercancel", onPointerUpOrCancelDoc, { passive: true });
+    dom.addEventListener("gesturestart", onSafariGesture, { passive: false });
+    dom.addEventListener("gesturechange", onSafariGesture, { passive: false });
     dom.addEventListener("dblclick", onDoubleClickDom);
     return () => {
       dom.removeEventListener("wheel", onWheel, { capture: true });
       dom.removeEventListener("pointerdown", onPointerDownDom);
-      dom.removeEventListener("pointerup", onPointerUpOrCancelDom);
-      dom.removeEventListener("pointercancel", onPointerUpOrCancelDom);
+      doc.removeEventListener("pointermove", onPointerMoveDoc);
+      doc.removeEventListener("pointerup", onPointerUpOrCancelDoc);
+      doc.removeEventListener("pointercancel", onPointerUpOrCancelDoc);
+      dom.removeEventListener("gesturestart", onSafariGesture);
+      dom.removeEventListener("gesturechange", onSafariGesture);
       dom.removeEventListener("dblclick", onDoubleClickDom);
+      touchPointersRef.current.clear();
+      pinchSessionRef.current = null;
     };
-  }, [gl, camera, invalidate, multiTouchRef]);
+  }, [gl, camera, invalidate, multiTouchRef, onInteractingChange, setHovered]);
 
   // Camera View Offset: Right-Half Deep Dive, Upper-Stage Process Slideshow, OR Mobile Bottom Sheet
   useEffect(() => {
@@ -499,9 +966,24 @@ function RealAnatomyScene({
     }
   }, [deepDiveOpen, activeProcessId, isMobile, mobileSheetSnap, camera, size.width, size.height, invalidate]);
 
-  // Cross-section clipping planes
+  // Cross-section clipping planes + selective Study Chamber Cutaway plane
   useEffect(() => {
-    gl.localClippingEnabled = clipAxis !== "none";
+    const cutawayActive = Boolean(studyTopicId && studyCutaway > 0.01 && studyCutawayOrganIds.length > 0);
+    gl.localClippingEnabled = clipAxis !== "none" || cutawayActive;
+
+    if (cutawayActive) {
+      const box = new THREE.Box3();
+      for (const id of studyCutawayOrganIds) {
+        const rec = allRecords.get(id);
+        if (rec) box.union(rec.bbox);
+      }
+      if (!box.isEmpty()) {
+        // Slice smoothly from anterior (+Z) myocardial wall toward posterior (-Z), keeping inner valves & septum intact!
+        const cutZ = THREE.MathUtils.lerp(box.max.z + 0.002, box.min.z + (box.max.z - box.min.z) * 0.24, studyCutaway);
+        studyCutawayPlaneRef.current.set(new THREE.Vector3(0, 0, -1), cutZ);
+      }
+    }
+
     const plane = clipPlaneRef.current;
     const yMin = 0.01;
     const ySpan = sex === "female" ? 1.64 : 1.72;
@@ -520,11 +1002,13 @@ function RealAnatomyScene({
       }
     });
     variantMatCache.current.forEach((m) => {
-      m.clippingPlanes = planes;
-      m.needsUpdate = true;
+      if (!m.clippingPlanes?.includes(studyCutawayPlaneRef.current)) {
+        m.clippingPlanes = planes;
+        m.needsUpdate = true;
+      }
     });
     invalidate();
-  }, [clipAxis, clipPosition, gl, materials, sex, invalidate]);
+  }, [clipAxis, clipPosition, studyTopicId, studyCutaway, studyCutawayOrganIds, allRecords, gl, materials, sex, invalidate]);
 
   // Sync visibility, high-visibility Amber-Gold selection, ghosting, process & quiz highlights
   useEffect(() => {
@@ -532,6 +1016,7 @@ function RealAnatomyScene({
     const isoSet = new Set(isolatedKeys);
     const hasIso = isoSet.size > 0;
     const procSet = new Set(processHighlightIds);
+    const inStudyMode = Boolean(studyTopicId);
     const qTargetSet = new Set(quizHighlightIds);
     const qCorrectSet = new Set(quizCorrectIds);
     const activePlanes = clipAxis !== "none" ? [clipPlaneRef.current] : [];
@@ -555,6 +1040,7 @@ function RealAnatomyScene({
         clone.depthWrite = false;
       }
       clone.clippingPlanes = activePlanes;
+      preserveWorldSpaceDetail(base, clone);
       variantMatCache.current.set(id, clone);
       return clone;
     };
@@ -562,15 +1048,126 @@ function RealAnatomyScene({
     const nextOutlineMeshes: THREE.Mesh[] = [];
     const activeProcessDeck = activeProcessId ? SYSTEM_PROCESSES.find((d) => d.id === activeProcessId) : null;
     const isDark = theme === "dark";
+    const cutawayActive = inStudyMode && studyCutaway > 0.01 && studyCutawayOrganIds.length > 0;
+    const cutawaySet = cutawayActive ? new Set(studyCutawayOrganIds) : null;
+    const usingStandaloneModel = Boolean(inStudyMode && studyModelUrl && activeLessonModel);
+    const hideAtlasSystems = usingStandaloneModel || usingHdDeepDive;
+
+    // Apply rich multi-part visibility, translucent outer capsule glass & interactive sub-part highlight in Deep Dive HD mode
+    if (usingHdDeepDive && activeHdDeepDiveModel) {
+      activeHdDeepDiveModel.group.visible = true;
+      const hiddenHdSet = new Set(hdDeepDiveState.hiddenPartIds);
+      const focusedPart = hdDeepDiveState.focusedPartId;
+
+      activeHdDeepDiveModel.records.forEach((rec) => {
+        const baseMat = materials[rec.baseMaterialKey];
+        const visible = !hiddenHdSet.has(rec.organId);
+        const isShell = activeHdDeepDiveModel.outerShellIds.has(rec.organId);
+        const isFocused = focusedPart === rec.organId;
+        const isHover = !isFocused && hoveredKey === rec.organId;
+
+        for (const mesh of rec.meshes) {
+          mesh.visible = visible;
+          if (!visible) continue;
+          if (isFocused) {
+            mesh.material = getSelectionHighlightMaterial(
+              baseMat,
+              variantMatCache.current,
+              activePlanes,
+              false,
+              rec.system === "nervous"
+            );
+            nextOutlineMeshes.push(mesh);
+          } else if (isHover) {
+            mesh.material = getSelectionHighlightMaterial(
+              baseMat,
+              variantMatCache.current,
+              activePlanes,
+              true,
+              rec.system === "nervous"
+            );
+          } else if (isShell && hdDeepDiveState.translucentShells) {
+            mesh.material = getStudyRoleMaterial(baseMat, "context", isDark, variantMatCache.current, activePlanes, false);
+          } else {
+            mesh.material = baseMat;
+          }
+        }
+      });
+    }
+
+    // Apply semantic human-vision materials + selective cutaway to the standalone HD Lesson GLB when active
+    if (usingStandaloneModel && activeLessonModel) {
+      activeLessonModel.group.visible = true;
+      activeLessonModel.records.forEach((rec) => {
+        const baseMat = materials[rec.baseMaterialKey];
+        const studyRole = studyRoles[rec.organId];
+        const visible = Boolean(studyRole);
+        const isCutWall = Boolean(cutawaySet?.has(rec.organId));
+        const meshPlanes = isCutWall ? [studyCutawayPlaneRef.current] : activePlanes;
+        const isHover = !deepDiveOpen && !studyHideLabels && rec.organId === hoveredKey && studyRole !== "context";
+
+        for (const mesh of rec.meshes) {
+          mesh.visible = visible;
+          if (!visible) continue;
+          if (studyRole === "context" || studyRole === "septum") {
+            mesh.material = getStudyRoleMaterial(baseMat, studyRole, isDark, variantMatCache.current, meshPlanes, isCutWall);
+          } else if (studyRole) {
+            if (studyClarity === "natural" && !isCutWall) {
+              mesh.material = isHover
+                ? getSelectionHighlightMaterial(baseMat, variantMatCache.current, meshPlanes, true, false)
+                : baseMat;
+            } else {
+              mesh.material = getStudyRoleMaterial(baseMat, studyRole, isDark, variantMatCache.current, meshPlanes, isCutWall);
+            }
+            nextOutlineMeshes.push(mesh);
+          }
+        }
+      });
+    }
 
     loadedMap.forEach((entry, sys) => {
-      const sysVisible = Boolean(visibleSystems[sys]);
+      // Hide full-body system groups cleanly while inspecting a standalone HD lesson or Deep Dive HD GLB
+      const sysVisible = hideAtlasSystems ? false : Boolean(visibleSystems[sys]);
       entry.group.visible = sysVisible;
       if (!sysVisible) return;
 
       const sysAlpha = systemOpacity[sys] ?? 1;
 
       entry.records.forEach((rec) => {
+        const baseMat = materials[rec.baseMaterialKey];
+        const isBoneContext = sys === "skeletal" || sys === "articular";
+
+        // Dedicated human-vision Study Mode visibility pipeline:
+        // Zero distant clutter, theme-adaptive semantic roles, translucent anatomical glass context, optional X-Ray skeleton.
+        if (inStudyMode) {
+          const studyRole = studyRoles[rec.organId];
+          const isXrayBone = studyClarity === "xray" && sys === "skeletal";
+          const visible = Boolean(studyRole) || isXrayBone;
+          const isCutWall = Boolean(cutawaySet?.has(rec.organId));
+          const meshPlanes = isCutWall ? [studyCutawayPlaneRef.current] : activePlanes;
+          const isHover = !deepDiveOpen && !studyHideLabels && rec.organId === hoveredKey && studyRole !== "context";
+
+          for (const mesh of rec.meshes) {
+            mesh.visible = visible;
+            if (!visible) continue;
+            if (studyRole === "context" || studyRole === "septum") {
+              mesh.material = getStudyRoleMaterial(baseMat, studyRole, isDark, variantMatCache.current, meshPlanes, isCutWall);
+            } else if (studyRole) {
+              if (studyClarity === "natural" && !isCutWall) {
+                mesh.material = isHover
+                  ? getSelectionHighlightMaterial(baseMat, variantMatCache.current, meshPlanes, true, sys === "nervous")
+                  : baseMat;
+              } else {
+                mesh.material = getStudyRoleMaterial(baseMat, studyRole, isDark, variantMatCache.current, meshPlanes, isCutWall);
+              }
+              nextOutlineMeshes.push(mesh);
+            } else if (isXrayBone) {
+              mesh.material = getGhostMaterial(isDark, true, variantMatCache.current, activePlanes);
+            }
+          }
+          return;
+        }
+
         let visible = true;
         if (sys === "cardiovascular" && vesselFilter !== "all" && !activeProcessId) {
           visible = rec.vesselKind === "heart" || rec.vesselKind === vesselFilter;
@@ -596,8 +1193,6 @@ function RealAnatomyScene({
 
         const ghosted = hasIso && ghostOthers && !isoSet.has(rec.organId) && !isProcessHighlighted;
         const finalAlpha = ghosted ? 0.12 : sysAlpha;
-        const baseMat = materials[rec.baseMaterialKey];
-        const isBoneContext = sys === "skeletal" || sys === "articular";
 
         for (const mesh of rec.meshes) {
           mesh.visible = visible;
@@ -652,6 +1247,19 @@ function RealAnatomyScene({
     deepDiveOpen,
     activeProcessId,
     processHighlightIds,
+    studyTopicId,
+    studyClarity,
+    studyModelUrl,
+    studyCutaway,
+    studyCutawayOrganIds,
+    activeLessonModel,
+    usingHdDeepDive,
+    activeHdDeepDiveModel,
+    hdDeepDiveState.hiddenPartIds,
+    hdDeepDiveState.translucentShells,
+    hdDeepDiveState.focusedPartId,
+    studyRoles,
+    studyHideLabels,
     quizHighlightIds,
     quizCorrectIds,
     quizWrongId,
@@ -742,9 +1350,9 @@ function RealAnatomyScene({
       const stepLog = logRem * alpha;
       const stepFactor = Math.exp(stepLog);
       const applied = applyCursorZoomStep(camera, controlsRef.current.target, cz.anchor, stepFactor, {
-        minDistance: 0.1,
+        minDistance: 0.055,
         maxDistance: 5.4,
-        minSurfaceDistance: 0.055,
+        minSurfaceDistance: 0.028,
         hitSurface: cz.hitSurface,
         targetBounds: DEFAULT_PAN_BOUNDS,
       });
@@ -787,50 +1395,102 @@ function RealAnatomyScene({
       needsNextFrame = true;
     }
 
-    if (showLabels && !deepDiveOpen && allRecords.size > 0) {
+    const showStudyPinsNow = Boolean(studyTopicId && studyShowPins && !studyHideLabels && studyPins.length > 0);
+    if ((showLabels || showStudyPinsNow) && !deepDiveOpen && allRecords.size > 0) {
       labelFrame.current++;
       if (labelFrame.current % 3 === 0 || !needsNextFrame) {
         const tmp = new THREE.Vector3();
-        const rawPins: { rec: AnatomyMeshRecord; x: number; y: number }[] = [];
-        const priorityIds = new Set([
-          "frontal_bone", "mandible", "body_of_sternum", "clavicle_r", "humerus_r",
-          "hip_bone_r", "ilium_compact_bone_r", "femur_r", "patella_r", "tibia_r", "sacrum",
-          "liver", "stomach", "spleen", "ascending_aorta", "superior_vena_cava",
-          "superior_lobe_of_right_lung", "trachea", "kidney_r", "diaphragm", "sciatic_nerve_r",
-          "vertebra_l6", "body_of_uterus", "cervix_of_uterus", "body_of_breast_l",
-        ]);
+        const isDark = theme === "dark";
+        const rawPins: { organId: string; label: string; color: string; x: number; y: number }[] = [];
 
-        allRecords.forEach((rec) => {
-          if (!rec.meshes[0]?.visible) return;
-          if (!visibleSystems[rec.system]) return;
-          if (!priorityIds.has(rec.organId) && rec.organId !== selectedOrganId) return;
-          tmp.copy(rec.centroid).project(camera);
-          if (tmp.z > 1 || tmp.z < -1) return;
-          const x = (tmp.x * 0.5 + 0.5) * size.width;
-          const y = (-tmp.y * 0.5 + 0.5) * size.height;
-          if (x < 40 || x > size.width - 40 || y < 56 || y > size.height - 96) return;
-          rawPins.push({ rec, x, y });
-        });
+        if (showStudyPinsNow) {
+          const conductionAnchors =
+            studyOverlayKind === "conduction" ? getConductionPinWorldMap(allRecords) : {};
+          const placedWorldAnchors: THREE.Vector3[] = [];
+
+          for (const pin of studyPins) {
+            let anchorWorld: THREE.Vector3 | null = null;
+            if (pin.anchorKey && conductionAnchors[pin.anchorKey]) {
+              anchorWorld = conductionAnchors[pin.anchorKey];
+            } else {
+              const rec = allRecords.get(pin.organId);
+              if (!rec || !rec.meshes[0]?.visible) continue;
+              // Exact on-surface mesh vertex facing the camera — NEVER floats in hollow bbox center!
+              anchorWorld = computeOnSurfacePinAnchor(rec, camera.position, placedWorldAnchors);
+            }
+            if (!anchorWorld) continue;
+            placedWorldAnchors.push(anchorWorld);
+
+            tmp.copy(anchorWorld).project(camera);
+            if (tmp.z > 1 || tmp.z < -1) continue;
+            const x = (tmp.x * 0.5 + 0.5) * size.width;
+            const y = (-tmp.y * 0.5 + 0.5) * size.height;
+            if (x < 24 || x > size.width - 24 || y < 44 || y > size.height - 76) continue;
+            rawPins.push({
+              organId: pin.organId,
+              label: pin.label,
+              color: getStudyRoleHex(pin.role, isDark),
+              x,
+              y,
+            });
+          }
+        } else {
+          const priorityIds = new Set([
+            "frontal_bone", "mandible", "body_of_sternum", "clavicle_r", "humerus_r",
+            "hip_bone_r", "ilium_compact_bone_r", "femur_r", "patella_r", "tibia_r", "sacrum",
+            "liver", "stomach", "spleen", "ascending_aorta", "superior_vena_cava",
+            "superior_lobe_of_right_lung", "trachea", "kidney_r", "diaphragm", "sciatic_nerve_r",
+            "vertebra_l6", "body_of_uterus", "cervix_of_uterus", "body_of_breast_l",
+          ]);
+
+          allRecords.forEach((rec) => {
+            if (!rec.meshes[0]?.visible) return;
+            if (!visibleSystems[rec.system]) return;
+            if (!priorityIds.has(rec.organId) && rec.organId !== selectedOrganId) return;
+            tmp.copy(rec.centroid).project(camera);
+            if (tmp.z > 1 || tmp.z < -1) return;
+            const x = (tmp.x * 0.5 + 0.5) * size.width;
+            const y = (-tmp.y * 0.5 + 0.5) * size.height;
+            if (x < 40 || x > size.width - 40 || y < 56 || y > size.height - 96) return;
+            rawPins.push({
+              organId: rec.organId,
+              label: rec.displayName,
+              color: SYSTEM_MAP[rec.system]?.accentHex ?? "#0e8a96",
+              x,
+              y,
+            });
+          });
+        }
 
         const midX = size.width / 2;
-        const leftItems = rawPins.filter((p) => p.x < midX).sort((a, b) => a.y - b.y).slice(0, isMobile ? 4 : 7);
-        const rightItems = rawPins.filter((p) => p.x >= midX).sort((a, b) => a.y - b.y).slice(0, isMobile ? 4 : 7);
+        const cap = showStudyPinsNow ? (isMobile ? 3 : 4) : isMobile ? 4 : 7;
+        const leftItems = rawPins.filter((p) => p.x < midX).sort((a, b) => a.y - b.y).slice(0, cap);
+        const rightItems = rawPins.filter((p) => p.x >= midX).sort((a, b) => a.y - b.y).slice(0, cap);
 
         const layoutSide = (items: typeof leftItems, side: "left" | "right"): LeaderPin[] => {
           let lastY = 64;
-          return items.map(({ rec, x, y }) => {
-            const tagY = Math.max(lastY + 26, Math.min(size.height - 108, y));
+          return items.map(({ organId, label, color, x, y }) => {
+            const tagY = Math.max(lastY + 32, Math.min(size.height - 108, y));
             lastY = tagY;
-            const tagX = side === "left" ? Math.max(110, x - 64) : Math.min(size.width - 110, x + 64);
+            const margin = isMobile ? 88 : 138;
+            // Place pills cleanly outside the heart silhouette so labels never obscure the vessels
+            const outerTarget =
+              side === "left"
+                ? Math.min(x - (isMobile ? 42 : 76), size.width * (isMobile ? 0.30 : 0.27))
+                : Math.max(x + (isMobile ? 42 : 76), size.width * (isMobile ? 0.70 : 0.73));
+            const tagX =
+              side === "left"
+                ? Math.max(margin, Math.min(x - 24, outerTarget))
+                : Math.min(size.width - margin, Math.max(x + 24, outerTarget));
             return {
-              organId: rec.organId,
-              label: rec.displayName,
+              organId,
+              label,
               anchorX: x,
               anchorY: y,
               tagX,
               tagY,
               side,
-              color: SYSTEM_MAP[rec.system]?.accentHex ?? "#0e8a96",
+              color,
             };
           });
         };
@@ -844,16 +1504,34 @@ function RealAnatomyScene({
   });
 
   useEffect(() => {
-    if (!showLabels || deepDiveOpen) onPinsUpdate([]);
-  }, [showLabels, deepDiveOpen, onPinsUpdate]);
+    const showStudyPinsNow = Boolean(studyTopicId && studyShowPins && !studyHideLabels && studyPins.length > 0);
+    if ((!showLabels && !showStudyPinsNow) || deepDiveOpen) onPinsUpdate([]);
+  }, [showLabels, studyTopicId, studyShowPins, studyHideLabels, studyPins, deepDiveOpen, onPinsUpdate]);
 
   const pickBest = (e: ThreeEvent<PointerEvent>) => {
     for (const hit of e.intersections) {
       const mesh = hit.object;
       // Check FULL ancestor chain so hidden system groups (group.visible = false) NEVER swallow taps!
       if (!isObjectTreeVisible(mesh)) continue;
-      const ud = mesh.userData as { organId?: string; displayName?: string; system?: SystemSlug };
+      const ud = mesh.userData as {
+        organId?: string;
+        displayName?: string;
+        system?: SystemSlug;
+        isOuterShell?: boolean;
+      };
       if (!ud?.organId) continue;
+      // In Deep Dive HD mode, pass hover/clicks through translucent outer capsules onto internal papillae/vasculature
+      if (usingHdDeepDive && ud.isOuterShell && hdDeepDiveState.translucentShells && e.intersections.length > 1) {
+        continue;
+      }
+      // In Study Mode, let clicks/hovers pass right through translucent glass context/septum shells onto inner valves/coronaries
+      if (
+        studyTopicId &&
+        (studyRoles[ud.organId] === "context" || studyRoles[ud.organId] === "septum") &&
+        e.intersections.length > 1
+      ) {
+        continue;
+      }
       if (
         (ud.system === "integumentary" || ud.system === "regional") &&
         (systemOpacity[ud.system] ?? 0.36) < 0.45 &&
@@ -888,6 +1566,11 @@ function RealAnatomyScene({
 
   const commitOrganTap = useCallback(
     (organId: string) => {
+      if (usingHdDeepDive) {
+        const nextFocused = hdDeepDiveState.focusedPartId === organId ? null : organId;
+        hdDeepDiveActions.setFocusedPart(nextFocused);
+        return;
+      }
       const st = useAnatomyStore.getState();
       if (st.quizAwaitingPin) {
         onPinClick(organId);
@@ -905,7 +1588,7 @@ function RealAnatomyScene({
         selectOrgan(rec.organId, resolveOrganInfo(organMeta, m, rec.meshExtras), true);
       }
     },
-    [allRecords, hideKey, onPinClick, selectOrgan]
+    [usingHdDeepDive, hdDeepDiveState.focusedPartId, allRecords, hideKey, onPinClick, selectOrgan]
   );
 
   useEffect(() => {
@@ -962,7 +1645,7 @@ function RealAnatomyScene({
   };
 
   const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
-    if (e.pointerType === "touch" || isInteracting || deepDiveOpen) return;
+    if (e.pointerType === "touch" || isInteracting || (deepDiveOpen && !usingHdDeepDive)) return;
     const now = performance.now();
     if (now - lastHoverTs.current < 33) return;
     lastHoverTs.current = now;
@@ -971,15 +1654,18 @@ function RealAnatomyScene({
     if (hit?.organId && hit.displayName) {
       gl.domElement.style.cursor = peelMode ? "crosshair" : "pointer";
       setHovered(hit.organId, hit.displayName, { x: e.clientX, y: e.clientY });
+      if (usingHdDeepDive) hdDeepDiveActions.setHoveredPartName(hit.displayName);
     } else {
       gl.domElement.style.cursor = "grab";
       setHovered(null, null, null);
+      if (usingHdDeepDive) hdDeepDiveActions.setHoveredPartName(null);
     }
   };
 
   const handlePointerOut = () => {
     gl.domElement.style.cursor = "grab";
     setHovered(null, null, null);
+    if (usingHdDeepDive) hdDeepDiveActions.setHoveredPartName(null);
   };
 
   const handleOrbitStart = () => {
@@ -1029,17 +1715,44 @@ function RealAnatomyScene({
     <>
       <StudioEnvironment />
 
+      <hemisphereLight
+        args={[
+          "#f5f9ff",
+          theme === "dark" ? "#26354e" : "#cdd7e3",
+          activeProcessId ? 0.24 : theme === "dark" ? 0.44 : 0.34,
+        ]}
+      />
       <directionalLight
         position={[2.1, 2.8, 2.6]}
-        intensity={activeProcessId ? 1.0 : theme === "dark" ? 1.45 : 1.2}
+        intensity={
+          activeProcessId
+            ? 1.05
+            : studyTopicId
+              ? theme === "dark" ? 1.55 : 1.38
+              : theme === "dark" ? 1.52 : 1.24
+        }
         color="#fff9f0"
         castShadow
-        shadow-mapSize={[1024, 1024]}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.015}
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-1.15}
+        shadow-camera-right={1.15}
+        shadow-camera-top={2.0}
+        shadow-camera-bottom={-0.15}
+        shadow-camera-near={0.5}
+        shadow-camera-far={7.5}
+        shadow-bias={-0.00025}
+        shadow-normalBias={0.0035}
       />
-      <directionalLight position={[-2.4, 1.5, 1.4]} intensity={activeProcessId ? 0.34 : 0.52} color="#dce8f8" />
-      <directionalLight position={[0.3, 2.1, -2.6]} intensity={activeProcessId ? 0.5 : 0.88} color="#e5f0fb" />
+      <directionalLight
+        position={[-2.4, 1.5, 1.4]}
+        intensity={activeProcessId ? 0.36 : studyTopicId ? 0.42 : theme === "dark" ? 0.62 : 0.54}
+        color="#dce9fa"
+      />
+      <directionalLight
+        position={[0.3, 2.1, -2.6]}
+        intensity={activeProcessId ? 0.55 : studyTopicId ? 0.85 : theme === "dark" ? 1.05 : 0.92}
+        color="#e8f3ff"
+      />
 
       {/* Baked once per scene/layer change (frames={1}) — eliminates 30% per-frame GPU drag */}
       {!deepDiveOpen && (
@@ -1064,6 +1777,14 @@ function RealAnatomyScene({
         onPointerOut={handlePointerOut}
       />
 
+      {studyTopicId && studyOverlayKind && (
+        <HeartAnatomicalOverlays
+          kind={studyOverlayKind}
+          records={allRecords}
+          isDark={theme === "dark"}
+        />
+      )}
+
       <OrbitControls
         ref={controlsRef}
         makeDefault
@@ -1071,9 +1792,10 @@ function RealAnatomyScene({
         dampingFactor={0.085}
         screenSpacePanning={true}
         zoomToCursor={true}
+        touches={ORBIT_TOUCH_CONFIG}
         rotateSpeed={0.75}
         panSpeed={0.9}
-        minDistance={0.1}
+        minDistance={0.055}
         maxDistance={5.4}
         minPolarAngle={0.05}
         maxPolarAngle={Math.PI * 0.96}
@@ -1087,7 +1809,9 @@ function RealAnatomyScene({
         selectedMeshes={selectedMeshes}
         isMobile={isMobile}
         isInteracting={isInteracting}
-        selectionIsNerve={!activeProcessId && selectedMeshes.some((m) => m.userData?.system === "nervous")}
+        studyMode={Boolean(studyTopicId)}
+        studyHasLesion={Object.values(studyRoles).includes("lesion")}
+        selectionIsNerve={!activeProcessId && !studyTopicId && selectedMeshes.some((m) => m.userData?.system === "nervous")}
       />
     </>
   );
@@ -1111,8 +1835,11 @@ export function AnatomyViewport({ onPinClick, isMobile }: ViewportProps) {
   const peelMode = useAnatomyStore((s) => s.peelMode);
   const deepDiveOpen = useAnatomyStore((s) => s.deepDiveOpen);
   const quizAwaitingPin = useAnatomyStore((s) => s.quizAwaitingPin);
+  const studyHideLabels = useAnatomyStore((s) => s.studyHideLabels);
   const loadingProgress = useAnatomyStore((s) => s.loadingProgress);
   const selectOrgan = useAnatomyStore((s) => s.selectOrgan);
+  const hdDeepDiveState = useHdDeepDiveState();
+  const isHdDeepDiveActive = Boolean(deepDiveOpen && hdDeepDiveState.activeEntry && hdDeepDiveState.renderMode === "hd");
 
   const handleInteractingChange = useCallback((v: boolean) => setIsInteracting(v), []);
   const activeLoads = Object.entries(loadingProgress);
@@ -1127,7 +1854,7 @@ export function AnatomyViewport({ onPinClick, isMobile }: ViewportProps) {
         frameloop="demand"
         shadows
         dpr={isInteracting ? 1 : isMobile ? [1, 1.5] : [1, 2]}
-        camera={{ position: [0.46, 0.84, 3.74], fov: 35, near: 0.01, far: 25 }}
+        camera={{ position: [0.46, 0.84, 3.74], fov: 35, near: 0.0035, far: 24 }}
         gl={{ antialias: true, powerPreference: "high-performance", toneMapping: THREE.ACESFilmicToneMapping }}
         style={{ touchAction: "none" }}
         aria-hidden="true"
@@ -1179,8 +1906,14 @@ export function AnatomyViewport({ onPinClick, isMobile }: ViewportProps) {
 
       <LeaderLineLabels pins={pins} onSelect={(id) => selectByIdRef.current(id)} />
 
-      {/* Subtle desktop hover tooltip */}
-      {!isMobile && !isInteracting && !deepDiveOpen && hoveredName && hoverPos && !quizAwaitingPin && (
+      {/* Subtle desktop hover tooltip (also active for internal sub-structures in HD Deep Dive mode) */}
+      {!isMobile &&
+        !isInteracting &&
+        (!deepDiveOpen || isHdDeepDiveActive) &&
+        hoveredName &&
+        hoverPos &&
+        !quizAwaitingPin &&
+        !studyHideLabels && (
         <div
           className="pointer-events-none fixed z-40 rounded border px-2.5 py-1 text-xs font-medium"
           style={{

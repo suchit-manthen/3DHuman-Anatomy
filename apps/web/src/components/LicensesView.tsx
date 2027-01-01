@@ -18,7 +18,7 @@ const LICENSE_ROWS = [
     ),
     license: "CC BY-SA 4.0",
     details:
-      "Active · Z-Anatomy (Kousaku Okubo, Gauthier Kervyn, Colline Brassard, Christophe Céleste), derived from BodyParts3D © DBCLS (CC BY 4.0), Draco GLB adaptation via Anatria3D.",
+      "Active · Z-Anatomy (Kousaku Okubo, Gauthier Kervyn, Colline Brassard, Christophe Céleste), derived from BodyParts3D © DBCLS (CC BY 4.0), Draco GLB adaptation via Anatria3D. Includes 13 recovered manifest structures from upstream Z-Anatomy visceral_male.glb (4 parathyroids, 5 digestive omenta/mesocolon/soft palate, and 4 respiratory pharynx/nasal mucosa) — 0 missing manifest nodes.",
   },
   {
     layer: (
@@ -31,6 +31,33 @@ const LICENSE_ROWS = [
       <>
         Active · NIH Human Reference Atlas (HuBMAP Consortium, v1.5{" "}
         <code className="rounded px-1 py-0.5 font-mono text-[11px]" style={{ background: "var(--surface-subtle)" }}>3d-vh-f-united.glb</code>), derived from NLM Visible Human Female (wider female pelvis, C1–L6 spine, reproductive organs, simplified mammary/breast anatomy, and trunk viscera). Composed at runtime with shared Z-Anatomy whole-body systems (CC BY-SA 4.0) while files remain strictly separate on disk.
+      </>
+    ),
+  },
+  {
+    layer: (
+      <>
+        Standalone HD Reference Organs (<code className="rounded px-1 py-0.5 font-mono text-[11px]" style={{ background: "var(--surface-subtle)" }}>public/models/hd/*.glb</code>, 27 multi-part organs)
+      </>
+    ),
+    license: "CC BY 4.0",
+    details: (
+      <>
+        Active · NIH Human Reference Atlas (HuBMAP Consortium, v1.1–v1.4, 3,285,861 triangles across 729 sub-structures, 10.47 MB Draco-compressed), including Allen Human Brain Atlas (<code className="rounded px-1 py-0.5 font-mono text-[11px]" style={{ background: "var(--surface-subtle)" }}>brain_hra.glb</code>, 283 structures), Stony Brook Large Intestine v1.3, Yao Lab Lymph Node v1.4, and NLM Visible Human Male &amp; Female organs (lungs, liver, kidneys, spleen, pancreas, spinal cord, eye, blood micro-vasculature, pelvis, main bronchi, palatine tonsil, placenta, prostate, uterus, mammary gland, etc.). Losslessly Draco-compressed with smooth normals and strictly separated from <code className="rounded px-1 py-0.5 font-mono text-[11px]" style={{ background: "var(--surface-subtle)" }}>male/</code> (CC BY-SA 4.0).
+      </>
+    ),
+  },
+  {
+    layer: (
+      <>
+        Standalone HD Lesson Models (<code className="rounded px-1 py-0.5 font-mono text-[11px]" style={{ background: "var(--surface-subtle)" }}>public/models/lessons/*.glb</code>)
+      </>
+    ),
+    license: "CC BY 4.0",
+    details: (
+      <>
+        Active · NIH Human Reference Atlas (HuBMAP Consortium, v1.3{" "}
+        <code className="rounded px-1 py-0.5 font-mono text-[11px]" style={{ background: "var(--surface-subtle)" }}>3d-vh-m-heart.glb</code>, 163,321 triangles), derived from NLM Visible Human Male (complete 4-valve apparatus, dedicated interventricular septum, and all 5 papillary muscles), Draco-compressed losslessly.
       </>
     ),
   },
@@ -68,6 +95,12 @@ export function LicensesView() {
             </a>
             <a href="/models/female/manifest_female.json" target="_blank" rel="noreferrer" className="rounded border px-2.5 py-1.5 font-medium underline-offset-2 hover:underline" style={{ borderColor: "var(--border-strong)", color: "var(--text-secondary)" }}>
               Female Manifest (CC BY 4.0)
+            </a>
+            <a href="/models/hd/hd_manifest.json" target="_blank" rel="noreferrer" className="rounded border px-2.5 py-1.5 font-medium underline-offset-2 hover:underline" style={{ borderColor: "var(--border-strong)", color: "var(--text-secondary)" }}>
+              HD Organs Manifest (CC BY 4.0)
+            </a>
+            <a href="/models/hd/LICENSE" target="_blank" rel="noreferrer" className="rounded border px-2.5 py-1.5 font-medium underline-offset-2 hover:underline" style={{ borderColor: "var(--border-strong)", color: "var(--text-secondary)" }}>
+              HD Organs LICENSE
             </a>
           </div>
         </header>

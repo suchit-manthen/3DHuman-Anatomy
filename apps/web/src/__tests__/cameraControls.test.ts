@@ -3,9 +3,14 @@ import * as THREE from "three";
 import {
   DEFAULT_PAN_BOUNDS,
   applyCursorZoomStep,
+  applyTouchPinchStep,
   clampOrbitTarget,
   computeCursorZoomAnchor,
+  computePinchMetrics,
+  createPinchHapticState,
+  evaluatePinchHaptic,
   normalizeWheelDelta,
+  pinchDistanceRatioToZoomFactor,
   wheelDeltaToZoomFactor,
 } from "../scene/cameraControls";
 
@@ -143,5 +148,86 @@ describe("Cursor-Anchored Zoom & Camera Movement Controls", () => {
     expect(lost.x).toBeLessThanOrEqual(DEFAULT_PAN_BOUNDS.max.x);
     expect(lost.y).toBeLessThanOrEqual(DEFAULT_PAN_BOUNDS.max.y);
     expect(lost.z).toBeGreaterThanOrEqual(DEFAULT_PAN_BOUNDS.min.z);
+  });
+
+  it("computes two-finger pinch midpoint, span, and symmetric zoom factors cleanly", () => {
+    const m = computePinchMetrics({ x: 100, y: 200 }, { x: 160, y: 280 });
+    expect(m.midX).toBe(130);
+    expect(m.midY).toBe(240);
+    expect(m.distance).toBeCloseTo(100, 4);
+
+    // Spreading fingers apart zooms IN (< 1); pinching together zooms OUT (> 1)
+    const spread = pinchDistanceRatioToZoomFactor(100, 125);
+    const pinch = pinchDistanceRatioToZoomFactor(125, 100);
+    expect(spread).toBeCloseTo(0.8, 4);
+    expect(pinch).toBeCloseTo(1.25, 4);
+    expect(spread * pinch).toBeCloseTo(1, 4);
+
+    // Sub-pixel jitter and overlapping fingers (< 8px) stay stable at 1
+    expect(pinchDistanceRatioToZoomFactor(100, 100.1)).toBe(1);
+    expect(pinchDistanceRatioToZoomFactor(4, 20)).toBe(1);
+  });
+
+  it("keeps the 3D anatomy point glued to the moving two-finger midpoint during simultaneous pinch + pan", () => {
+    const viewportW = 390;
+    const viewportH = 844;
+    const cam = new THREE.PerspectiveCamera(35, viewportW / viewportH, 0.01, 25);
+    const target = new THREE.Vector3(0, 0.72, 0.01);
+    cam.position.set(0.15, 0.84, 3.74);
+    cam.lookAt(target);
+    cam.updateMatrixWorld(true);
+    cam.updateProjectionMatrix();
+
+    // Skull point near top of mobile screen
+    const skullPoint = new THREE.Vector3(0.01, 1.58, 0.06);
+    const beforeNdc = skullPoint.clone().project(cam);
+    const beforePxX = (beforeNdc.x * 0.5 + 0.5) * viewportW;
+    const beforePxY = (-beforeNdc.y * 0.5 + 0.5) * viewportH;
+
+    // User spreads fingers (0.72x distance) AND slides both fingers +24px right, +36px down
+    const dxPx = 24;
+    const dyPx = 36;
+    const res = applyTouchPinchStep(cam, target, skullPoint, 0.72, dxPx, dyPx, viewportH, {
+      minDistance: 0.1,
+      maxDistance: 5.4,
+      minSurfaceDistance: 0.055,
+      hitSurface: true,
+    });
+    cam.lookAt(target);
+    cam.updateMatrixWorld(true);
+
+    const afterNdc = skullPoint.clone().project(cam);
+    const afterPxX = (afterNdc.x * 0.5 + 0.5) * viewportW;
+    const afterPxY = (-afterNdc.y * 0.5 + 0.5) * viewportH;
+
+    expect(res.appliedFactor).toBeCloseTo(0.72, 4);
+    expect(res.hitMinLimit).toBe(false);
+    expect(res.hitMaxLimit).toBe(false);
+    // Exact sub-pixel finger tracking: skull moves to exact new midpoint!
+    expect(afterPxX).toBeCloseTo(beforePxX + dxPx, 1);
+    expect(afterPxY).toBeCloseTo(beforePxY + dyPx, 1);
+    // Target glides up toward skull so 1-finger orbit afterward pivots smoothly around skull
+    expect(target.y).toBeGreaterThan(0.95);
+  });
+
+  it("emits throttled detent ticks during pinch zoom and boundary bumps at zoom limits", () => {
+    const state = createPinchHapticState();
+
+    // Small cumulative zoom below threshold -> silent
+    expect(evaluatePinchHaptic(state, 0.94, false, false, 100)).toBeNull();
+    // Crossing ~17% cumulative magnification after cooldown -> zoomTick
+    expect(evaluatePinchHaptic(state, 0.88, false, false, 180)).toBe("zoomTick");
+    // Rapid next frame inside 65ms cooldown -> throttled
+    expect(evaluatePinchHaptic(state, 0.75, false, false, 200)).toBeNull();
+    // After cooldown -> next zoomTick
+    expect(evaluatePinchHaptic(state, 0.98, false, false, 280)).toBe("zoomTick");
+
+    // Hitting min zoom limit triggers zoomLimit once, not repeatedly
+    expect(evaluatePinchHaptic(state, 1, true, false, 400)).toBe("zoomLimit");
+    expect(evaluatePinchHaptic(state, 1, true, false, 700)).toBeNull();
+
+    // Reversing direction clears the limit edge so hitting max limit later fires cleanly
+    expect(evaluatePinchHaptic(state, 1.05, false, false, 760)).toBeNull();
+    expect(evaluatePinchHaptic(state, 1, false, true, 1000)).toBe("zoomLimit");
   });
 });

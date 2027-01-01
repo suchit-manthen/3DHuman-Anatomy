@@ -27,11 +27,22 @@ export function LeaderLineLabels({ pins, onSelect }: Props) {
               <polyline
                 points={`${p.anchorX},${p.anchorY} ${elbowX},${p.tagY} ${p.tagX},${p.tagY}`}
                 fill="none"
-                stroke="var(--border-strong)"
-                strokeWidth={1.15}
-                opacity={0.85}
+                stroke="var(--surface-panel)"
+                strokeWidth={3.2}
+                opacity={0.7}
+                strokeLinecap="round"
+                strokeLinejoin="round"
               />
-              <circle cx={p.anchorX} cy={p.anchorY} r={3} fill={p.color} stroke="var(--surface-panel)" strokeWidth={1.2} />
+              <polyline
+                points={`${p.anchorX},${p.anchorY} ${elbowX},${p.tagY} ${p.tagX},${p.tagY}`}
+                fill="none"
+                stroke={p.color}
+                strokeWidth={1.6}
+                opacity={0.92}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx={p.anchorX} cy={p.anchorY} r={4.4} fill={p.color} stroke="var(--surface-panel)" strokeWidth={1.8} />
             </g>
           );
         })}
@@ -42,18 +53,19 @@ export function LeaderLineLabels({ pins, onSelect }: Props) {
           key={p.organId}
           type="button"
           onClick={() => onSelect(p.organId)}
-          className="pointer-events-auto absolute -translate-y-1/2 rounded border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors hover:border-[var(--accent)]"
+          className="pointer-events-auto absolute inline-flex -translate-y-1/2 items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap transition-colors hover:border-[var(--accent)]"
           style={{
             left: p.side === "right" ? p.tagX : undefined,
             right: p.side === "left" ? `calc(100% - ${p.tagX}px)` : undefined,
             top: p.tagY,
             background: "var(--surface-panel)",
-            borderColor: "var(--border-hairline)",
+            borderColor: "var(--border-strong)",
             color: "var(--text-primary)",
-            boxShadow: "0 2px 6px rgba(0,0,0,0.08)",
+            boxShadow: "var(--shadow-float)",
           }}
         >
-          {p.label}
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: p.color }} />
+          <span>{p.label}</span>
         </button>
       ))}
     </div>

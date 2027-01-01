@@ -1,4 +1,11 @@
-export type HapticKind = "light" | "medium" | "success" | "warning" | "error";
+export type HapticKind =
+  | "light"
+  | "medium"
+  | "success"
+  | "warning"
+  | "error"
+  | "zoomTick"
+  | "zoomLimit";
 
 const PATTERNS: Record<HapticKind, number | number[]> = {
   light: 8,
@@ -6,6 +13,8 @@ const PATTERNS: Record<HapticKind, number | number[]> = {
   warning: 18,
   success: [10, 28, 12],
   error: [16, 40, 22],
+  zoomTick: 4,
+  zoomLimit: [12, 22, 10],
 };
 
 /**
